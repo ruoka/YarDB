@@ -392,6 +392,36 @@ auto test_set()
             }), 2u);
         };
 
+        section("CompoundEqualityCountKeepsInt64Identity") = []
+        {
+            index_fixture fixture{"./index_compound_int64.db"s};
+            fixture.add_keys({"tenant+id"s});
+            auto high = object{{"tenant"s, "acme"s}};
+            high["id"s] = xson::integer_type{9007199254740993};
+            auto low = object{{"tenant"s, "acme"s}};
+            low["id"s] = xson::integer_type{9007199254740992};
+            fixture.insert(std::move(high));
+            fixture.insert(std::move(low));
+
+            auto empty = std::stringstream{};
+            auto high_selector = object{{"tenant"s, "acme"s}};
+            high_selector["id"s] = xson::integer_type{9007199254740993};
+            auto low_selector = object{{"tenant"s, "acme"s}};
+            low_selector["id"s] = xson::integer_type{9007199254740992};
+            require_eq(fixture.index().count(empty, high_selector), 1u);
+            require_eq(fixture.index().count(empty, low_selector), 1u);
+
+            auto null_a = object{{"tenant"s, "nulls"s}};
+            null_a["id"s] = nullptr;
+            auto null_b = object{{"tenant"s, "nulls"s}};
+            null_b["id"s] = nullptr;
+            fixture.insert(std::move(null_a));
+            fixture.insert(std::move(null_b));
+            auto null_selector = object{{"tenant"s, "nulls"s}};
+            null_selector["id"s] = nullptr;
+            require_eq(fixture.index().count(empty, null_selector), 2u);
+        };
+
         section("PrimaryRangeIntersectSecondaryEq") = []
         {
             index_fixture fixture{"./index_primary_intersect.db"s};

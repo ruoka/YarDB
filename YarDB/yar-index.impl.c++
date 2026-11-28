@@ -305,8 +305,24 @@ std::optional<std::vector<std::string>> compound_parts(std::string_view name)
     return parts;
 }
 
-// Integers and whole doubles share one encoding, matching primitive_equal on a
-// single-field key. Each piece is self-delimiting so the concatenation is one key.
+// A whole double equals an int64 only inside [-2^63, 2^63). 2^63 itself is not
+// an int64; casting it is undefined and, on x86, becomes int64 min.
+std::optional<xson::integer_type> whole_int64(xson::number_type number)
+{
+    if(not std::isfinite(number))
+        return std::nullopt;
+
+    constexpr auto two_63 = 9223372036854775808.0;
+    if(number == -two_63)
+        return std::numeric_limits<xson::integer_type>::min();
+    if(number < -two_63 or number >= two_63 or number != std::trunc(number))
+        return std::nullopt;
+    return static_cast<xson::integer_type>(number);
+}
+
+// integer_type is encoded from its own bits. A whole double uses that encoding
+// only when primitive_equal would treat it as the same int64 (1.0 and 1). Each
+// piece is self-delimiting so the concatenation is one key.
 std::string encode_primitive(const xson::primitive& value)
 {
     if(std::holds_alternative<std::monostate>(value))
@@ -323,23 +339,48 @@ std::string encode_primitive(const xson::primitive& value)
         const auto ticks = std::get<xson::timestamp_type>(value).time_since_epoch().count();
         return std::format("t{}", ticks);
     }
-    if(xson::is_numeric_primitive(value))
+    if(const auto* integer = std::get_if<xson::integer_type>(&value))
+        return std::format("i{}", *integer);
+    if(const auto* number = std::get_if<xson::number_type>(&value))
     {
-        const auto number = xson::numeric_primitive_value(value);
-        const auto lowest = static_cast<xson::number_type>(std::numeric_limits<xson::integer_type>::min());
-        const auto highest = static_cast<xson::number_type>(std::numeric_limits<xson::integer_type>::max());
-        if(std::isfinite(number) and number >= lowest and number <= highest and number == std::trunc(number))
-            return std::format("i{}", static_cast<xson::integer_type>(number));
-        return std::format("f{:.17g}", number);
+        if(const auto as_integer = whole_int64(*number))
+            return std::format("i{}", *as_integer);
+        return std::format("f{:.17g}", *number);
     }
     return "x";
+}
+
+// A leading NUL marks a tuple with a null part. Those rows stay in the posting
+// list for equality counts, and duplicate_unique skips them: nulls do not collide.
+constexpr char compound_null_mark = '\0';
+
+bool compound_null_key(const yar::db::secondary_key_type& key)
+{
+    const auto* text = std::get_if<xson::string_type>(&key);
+    return text != nullptr and not text->empty() and text->front() == compound_null_mark;
+}
+
+std::string encode_tuple(std::span<const xson::primitive> values)
+{
+    auto encoded = std::string{};
+    auto null_part = false;
+    for(const auto& value : values)
+    {
+        if(std::holds_alternative<std::monostate>(value))
+            null_part = true;
+        encoded += encode_primitive(value);
+    }
+    if(null_part)
+        encoded.insert(encoded.begin(), compound_null_mark);
+    return encoded;
 }
 
 std::optional<std::string> encode_compound(
     const yar::db::object& document,
     std::span<const std::string> parts)
 {
-    auto encoded = std::string{};
+    auto values = std::vector<xson::primitive>{};
+    values.reserve(parts.size());
     for(const auto& part : parts)
     {
         if(not document.has(part))
@@ -347,9 +388,9 @@ std::optional<std::string> encode_compound(
         const auto& value = document[part];
         if(not value.has_value())
             return std::nullopt;
-        encoded += encode_primitive(make_secondary_key(value));
+        values.push_back(make_secondary_key(value));
     }
-    return encoded;
+    return encode_tuple(values);
 }
 
 // A bare value or a selector that is only {$eq: value}. A range is not equality.
@@ -869,6 +910,9 @@ std::optional<yar::db::unique_conflict> yar::db::index::duplicate_unique() const
         {
             if(std::holds_alternative<std::monostate>(key) or postings.size() < 2)
                 continue;
+            // A compound null is a string key, not monostate. It is not a duplicate.
+            if(compound_parts(field) and compound_null_key(key))
+                continue;
 
             auto clash = yar::db::unique_conflict{};
             clash.field = field;
@@ -921,14 +965,16 @@ std::optional<std::size_t> yar::db::index::compound_equality_count(const yar::db
         if(sorted_parts != sorted_wanted)
             continue;
 
-        auto encoded = std::string{};
+        auto values = std::vector<xson::primitive>{};
+        values.reserve(parts->size());
         for(const auto& part : *parts)
         {
             const auto value = equality_primitive(selector[part]);
             if(not value)
                 return std::nullopt;
-            encoded += encode_primitive(*value);
+            values.push_back(*value);
         }
+        const auto encoded = encode_tuple(values);
 
         const auto secondary = m_secondary_keys.find(name);
         if(secondary == m_secondary_keys.end())

@@ -3749,11 +3749,16 @@ export inline std::string skiptoken_next_header(
         query.push_back('=');
         query += query_escape(params.at(name));
     };
+    // The next page is a new request. Repeat every option that changes which
+    // rows match or what each row contains. $skip is not repeated: it cannot
+    // be combined with $skiptoken.
     append("$filter"sv);
     append("$search"sv);
+    append("$compute"sv);
     append("$orderby"sv);
     append("$desc"sv);
     append("$top"sv);
+    append("$expand"sv);
     append("$select"sv);
     if(not query.empty())
         query.push_back('&');

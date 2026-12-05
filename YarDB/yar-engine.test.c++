@@ -189,7 +189,7 @@ void failed_append_keeps_live_document(std::uintmax_t delta)
     require_eq(reopened.count(collection, object{}), 2u);
 }
 
-int spawn_failed_append_child()
+int spawn_failed_truncate_child(std::string_view test_name, std::string_view truncate_needle)
 {
     using namespace tester::basic;
     using namespace tester::assertions;
@@ -242,7 +242,7 @@ int truncate(const char* path, off_t length)
         env_storage.push_back(std::move(item));
     }
     env_storage.push_back("YARDB_FAILED_APPEND_CHILD=1"s);
-    env_storage.push_back("YARDB_FAIL_TRUNCATE=engine_failed_append_live.db"s);
+    env_storage.push_back("YARDB_FAIL_TRUNCATE="s + std::string{truncate_needle});
     env_storage.push_back("LD_PRELOAD=" + library);
     auto envp = std::vector<char*>{};
     for(auto& item : env_storage)
@@ -250,7 +250,7 @@ int truncate(const char* path, off_t length)
     envp.push_back(nullptr);
 
     auto arg1 = "--jobs=1"s;
-    auto arg2 = "keep a live document when truncate fails"s;
+    auto arg2 = std::string{test_name};
     char* argv[] = {exe.data(), arg1.data(), arg2.data(), nullptr};
     auto pid = pid_t{0};
     const auto spawned = posix_spawn(&pid, exe.c_str(), &actions, nullptr, argv, envp.data());
@@ -295,6 +295,112 @@ int truncate(const char* path, off_t length)
     if(status != 0)
         clog << output << endl;
     return status;
+}
+
+std::uintmax_t failed_delete_marker_bytes()
+{
+    using namespace tester::basic;
+    using namespace tester::assertions;
+
+    const auto scratch = "./engine_failed_delete_measure.db"s;
+    const auto setup = fixture{scratch};
+    constexpr auto collection = "kept"s;
+    auto engine = yar::db::engine{scratch};
+    auto ada = object{{"name"s, "ada"s}};
+    auto bea = object{{"name"s, "bea"s}};
+    require_true(engine.create(collection, ada).has_value());
+    require_true(engine.create(collection, bea).has_value());
+    const auto before = std::filesystem::file_size(scratch);
+    auto documents = object{};
+    require_eq(engine.destroy(collection, object{{"_id"s, ada["_id"s]}}, documents).value(), 1u);
+    const auto after = std::filesystem::file_size(scratch);
+    require_gt(after, before);
+    return after - before;
+}
+
+// Two deletes, room for one marker. The complete marker must not hide its
+// row, and the row whose marker never landed must stay visible too.
+void failed_delete_keeps_live_documents(std::uintmax_t marker_bytes)
+{
+    using namespace tester::basic;
+    using namespace tester::assertions;
+    using xson::fson::operator>>;
+
+    const auto test_file = "./engine_failed_delete_live.db"s;
+    const auto setup = fixture{test_file};
+    constexpr auto collection = "kept"s;
+    auto ada_id = xson::integer_type{0};
+    auto bea_id = xson::integer_type{0};
+    auto original_size = std::uintmax_t{0};
+    {
+        auto engine = yar::db::engine{test_file};
+        auto ada = object{{"name"s, "ada"s}};
+        auto bea = object{{"name"s, "bea"s}};
+        require_true(engine.create(collection, ada).has_value());
+        require_true(engine.create(collection, bea).has_value());
+        ada_id = ada["_id"s];
+        bea_id = bea["_id"s];
+        original_size = std::filesystem::file_size(test_file);
+
+        auto documents = object{};
+        auto result = yar::db::db_result<std::size_t>{};
+        {
+            file_size_limit limit;
+            limit.arm(static_cast<rlim_t>(original_size + marker_bytes));
+            result = engine.destroy(collection, object{}, documents);
+        }
+        require_eq(result.has_value(), false);
+        require_eq(result.error().code, yar::db::db_error_code::rollback_failure);
+        require_eq(result.error().message, "Delete append was incomplete and could not be rolled back"s);
+        require_eq(std::filesystem::file_size(test_file), original_size + marker_bytes);
+
+        auto still_ada = object{};
+        require_true(engine.read(collection, object{{"_id"s, ada_id}}, still_ada));
+        require_eq(still_ada.size(), 1u);
+        require_eq(static_cast<string>(still_ada[0]["name"s]), "ada"s);
+        auto still_bea = object{};
+        require_true(engine.read(collection, object{{"_id"s, bea_id}}, still_bea));
+        require_eq(still_bea.size(), 1u);
+        require_eq(static_cast<string>(still_bea[0]["name"s]), "bea"s);
+        require_eq(engine.count(collection, object{}), 2u);
+    }
+
+    auto created = 0;
+    auto neutralized = 0;
+    auto storage = std::ifstream{test_file, std::ios::binary};
+    while(storage.peek() != std::char_traits<char>::eof())
+    {
+        auto metadata = yar::db::metadata{};
+        auto document = object{};
+        storage >> metadata >> document;
+        require_true(static_cast<bool>(storage));
+        if(metadata.collection != collection)
+            continue;
+        if(document.has("name"s))
+        {
+            require_eq(metadata.status, yar::db::metadata::created);
+            ++created;
+        }
+        else
+        {
+            require_eq(metadata.status, yar::db::metadata::updated);
+            require_true(document.has("_id"s));
+            ++neutralized;
+        }
+    }
+    require_eq(created, 2);
+    require_eq(neutralized, 1);
+
+    auto reopened = yar::db::engine{test_file};
+    auto ada = object{};
+    require_true(reopened.read(collection, object{{"_id"s, ada_id}}, ada));
+    require_eq(ada.size(), 1u);
+    require_eq(static_cast<string>(ada[0]["name"s]), "ada"s);
+    auto bea = object{};
+    require_true(reopened.read(collection, object{{"_id"s, bea_id}}, bea));
+    require_eq(bea.size(), 1u);
+    require_eq(static_cast<string>(bea[0]["name"s]), "bea"s);
+    require_eq(reopened.count(collection, object{}), 2u);
 }
 
 auto test_set()
@@ -2900,7 +3006,24 @@ auto test_set()
             failed_append_keeps_live_document(failed_append_successor_bytes());
             return;
         }
-        require_eq(spawn_failed_append_child(), 0);
+        require_eq(spawn_failed_truncate_child(
+            "keep a live document when truncate fails"sv,
+            "engine_failed_append_live.db"sv), 0);
+    };
+
+    test_case("failed delete leaves both documents live, [yardb]") = []
+    {
+        using namespace tester::basic;
+        using namespace tester::assertions;
+
+        if(std::getenv("YARDB_FAILED_APPEND_CHILD") != nullptr)
+        {
+            failed_delete_keeps_live_documents(failed_delete_marker_bytes());
+            return;
+        }
+        require_eq(spawn_failed_truncate_child(
+            "failed delete leaves both documents live"sv,
+            "engine_failed_delete_live.db"sv), 0);
     };
 
     test_case("group writes keep the history chain, [yardb]") = []

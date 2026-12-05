@@ -1775,27 +1775,37 @@ yar::db::db_result<std::size_t> yar::db::engine::destroy(
         // Nothing before original_size was rewritten. Truncating the tail
         // undoes the append. If the tail cannot be truncated and every delete
         // record is complete, reopen will hide those ids — publish the index.
+        // A torn tail must not: publishing every erase hides ids whose marker
+        // never landed, and a complete prefix would still delete those ids on
+        // reopen. Neutralize that prefix and keep the live index.
         const auto rolled_back = rollback(
             m_storage,
             m_db,
             original_size,
             {});
-        if(rolled_back == rollback_result::truncate_failed
-            and complete_appended_records(
+        if(rolled_back == rollback_result::truncate_failed)
+        {
+            if(complete_appended_records(
                 m_storage,
                 m_db,
                 original_size,
                 positions.size()))
-        {
-            undo.commit();
-            return positions.size();
+            {
+                undo.commit();
+                return positions.size();
+            }
+            neutralize_appended_records(m_storage, m_db, original_size);
+            m_writable = false;
+            return std::unexpected{db_error(
+                db_error_code::rollback_failure,
+                db_operation::destroy,
+                "Delete append was incomplete and could not be rolled back"s)};
         }
         if(rolled_back != rollback_result::ok)
         {
-            // The tail may already contain complete delete records. Keep the
-            // index edits so those ids are not served, and refuse further writes.
+            // Resize already put the file back, or the stream could not be
+            // reopened. The markers are not durable. Leave the index unchanged.
             m_writable = false;
-            undo.commit();
             return std::unexpected{db_error(
                 db_error_code::rollback_failure,
                 db_operation::destroy,

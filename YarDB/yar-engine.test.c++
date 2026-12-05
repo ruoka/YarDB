@@ -2294,6 +2294,84 @@ auto test_set()
             auto documents = object{};
             require_false(engine.read(collection, object{{"type"s, "sepa"s}}, documents));
         };
+
+        section("Distinct int64 values stay distinct on a compound unique key") = []
+        {
+            const auto test_file = "./engine_unique_compound_int64_test.db";
+            const auto setup = fixture{test_file};
+            constexpr auto collection = "snowflakes"s;
+            auto engine = yar::db::engine{test_file};
+            require_true(engine.index(collection, {"tenant+id"s}, {"tenant+id"s}).has_value());
+
+            // 2^53 and 2^53+1 are different int64s and the same double.
+            constexpr auto high = xson::integer_type{9007199254740993};
+            constexpr auto low = xson::integer_type{9007199254740992};
+            auto first = object{{"tenant"s, "acme"s}};
+            first["id"s] = high;
+            require_true(engine.create(collection, first).has_value());
+            const auto first_id = static_cast<xson::integer_type>(first["_id"s]);
+
+            auto neighbor = object{{"tenant"s, "acme"s}};
+            neighbor["id"s] = low;
+            require_true(engine.create(collection, neighbor).has_value());
+
+            auto again = object{{"tenant"s, "acme"s}};
+            again["id"s] = high;
+            const auto rejected = engine.create(collection, again);
+            require_false(rejected.has_value());
+            require_eq(rejected.error().code, yar::db::db_error_code::conflict);
+            require_eq(*rejected.error().conflict_id, first_id);
+
+            auto as_int = object{{"tenant"s, "whole"s}};
+            as_int["id"s] = xson::integer_type{1};
+            require_true(engine.create(collection, as_int).has_value());
+            auto as_double = object{{"tenant"s, "whole"s}};
+            as_double["id"s] = xson::number_type{1.0};
+            const auto same_number = engine.create(collection, as_double);
+            require_false(same_number.has_value());
+            require_eq(same_number.error().code, yar::db::db_error_code::conflict);
+
+            // 2^63 is not an int64. It must not be cast, and it is not int64 min.
+            auto huge = object{{"tenant"s, "edge"s}};
+            huge["id"s] = xson::number_type{9223372036854775808.0};
+            require_true(engine.create(collection, huge).has_value());
+            auto lowest = object{{"tenant"s, "edge"s}};
+            lowest["id"s] = std::numeric_limits<xson::integer_type>::min();
+            require_true(engine.create(collection, lowest).has_value());
+        };
+
+        section("Null parts do not block a compound unique declaration") = []
+        {
+            const auto test_file = "./engine_unique_compound_null_test.db";
+            const auto setup = fixture{test_file};
+            constexpr auto collection = "bindings"s;
+            auto engine = yar::db::engine{test_file};
+            require_true(engine.index(collection, {"service+type"s}, {}).has_value());
+
+            auto first = object{{"type"s, "wire"s}};
+            first["service"s] = nullptr;
+            auto second = object{{"type"s, "wire"s}};
+            second["service"s] = nullptr;
+            require_true(engine.create(collection, first).has_value());
+            require_true(engine.create(collection, second).has_value());
+
+            const auto declared = engine.index(collection, {}, {"service+type"s});
+            require_true(declared.has_value());
+
+            auto kept = object{{"service"s, "pay"s}, {"type"s, "wire"s}};
+            require_true(engine.create(collection, kept).has_value());
+            auto duplicate = object{{"service"s, "pay"s}, {"type"s, "wire"s}};
+            const auto rejected = engine.create(collection, duplicate);
+            require_false(rejected.has_value());
+            require_eq(rejected.error().code, yar::db::db_error_code::conflict);
+
+            const auto added = engine.index(collection, {"region"s}, {});
+            require_true(added.has_value());
+            require_true(std::ranges::contains(engine.indexed_keys(collection), "region"s));
+            auto documents = object{};
+            require_true(engine.read(collection, object{{"type"s, "wire"s}}, documents));
+            require_eq(documents.size(), 3u);
+        };
     };
 
     test_case("skiptoken resumes after the last row, [yardb]") = []

@@ -6955,6 +6955,96 @@ auto test_set()
             (void)headers;
             require_true(json::parse(body)["message"s].get<string>().find("$skiptoken") != string::npos);
         };
+
+        section("GET $expand stays on the next page") = [setup, link_path]
+        {
+            auto [buyer_status, buyer_reason, buyer_headers, buyer_body] = make_request(
+                setup->port(), "POST"s, "/buyers"s, R"({"name":"Ada"})"s);
+            require_eq(buyer_status, "201"s);
+            (void)buyer_reason;
+            (void)buyer_headers;
+            const auto buyer_id = static_cast<xson::integer_type>(json::parse(buyer_body)["_id"s]);
+
+            for(const auto total : {1, 2})
+            {
+                auto [post_status, post_reason, post_headers, post_body] = make_request(
+                    setup->port(),
+                    "POST"s,
+                    "/tickets"s,
+                    "{\"buyer_id\":"s + std::to_string(buyer_id) + ",\"total\":"s + std::to_string(total) + "}"s);
+                require_eq(post_status, "201"s);
+                (void)post_reason;
+                (void)post_headers;
+                (void)post_body;
+            }
+
+            auto [status, reason, headers, response_body] = make_request(
+                setup->port(), "GET"s, "/tickets?$expand=buyer&$top=1"s, ""s);
+            require_eq(status, "200"s);
+            (void)reason;
+            require_true(headers.contains("link"s));
+            const auto link = headers["link"s];
+            require_true(link.contains("$expand=buyer"sv));
+            const auto first = json::parse(response_body).get<object::array>()[0];
+            require_true(first.has("buyer"s));
+            require_true(first["buyer"s].is_object());
+            require_eq(static_cast<string>(first["buyer"s]["name"s]), "Ada"s);
+            const auto first_id = static_cast<xson::integer_type>(first["_id"s]);
+
+            auto [next_status, next_reason, next_headers, next_body] = make_request(
+                setup->port(), "GET"s, link_path(link), ""s);
+            require_eq(next_status, "200"s);
+            (void)next_reason;
+            (void)next_headers;
+            const auto second = json::parse(next_body).get<object::array>();
+            require_eq(second.size(), 1u);
+            require_true(second[0].has("buyer"s));
+            require_true(second[0]["buyer"s].is_object());
+            require_eq(static_cast<string>(second[0]["buyer"s]["name"s]), "Ada"s);
+            require_true(static_cast<xson::integer_type>(second[0]["_id"s]) != first_id);
+        };
+
+        section("GET $compute orderby page keeps the computed sequence") = [setup, link_path]
+        {
+            // Insert the middle total first so an _id walk is not the LineTotal walk.
+            for(const auto& body : {
+                R"({"Price":5,"Qty":1,"name":"high"})"s,
+                R"({"Price":1,"Qty":1,"name":"low"})"s,
+                R"({"Price":2,"Qty":2,"name":"mid"})"s})
+            {
+                auto [post_status, post_reason, post_headers, post_body] = make_request(
+                    setup->port(), "POST"s, "/bills"s, body);
+                require_eq(post_status, "201"s);
+                (void)post_reason;
+                (void)post_headers;
+                (void)post_body;
+            }
+
+            auto [status, reason, headers, response_body] = make_request(
+                setup->port(),
+                "GET"s,
+                "/bills?$compute=Price%20mul%20Qty%20as%20LineTotal&$orderby=LineTotal&$top=1"s,
+                ""s);
+            require_eq(status, "200"s);
+            (void)reason;
+            require_true(headers.contains("link"s));
+            require_true(headers["link"s].contains("$compute="sv));
+            const auto first = json::parse(response_body).get<object::array>()[0];
+            require_true(first.has("LineTotal"s));
+            require_eq(static_cast<xson::integer_type>(first["LineTotal"s]), 1);
+            require_eq(static_cast<string>(first["name"s]), "low"s);
+
+            auto [next_status, next_reason, next_headers, next_body] = make_request(
+                setup->port(), "GET"s, link_path(headers["link"s]), ""s);
+            require_eq(next_status, "200"s);
+            (void)next_reason;
+            (void)next_headers;
+            const auto second = json::parse(next_body).get<object::array>();
+            require_eq(second.size(), 1u);
+            require_true(second[0].has("LineTotal"s));
+            require_eq(static_cast<xson::integer_type>(second[0]["LineTotal"s]), 4);
+            require_eq(static_cast<string>(second[0]["name"s]), "mid"s);
+        };
     };
 
     test_case("OData tolower and toupper fold ASCII case, [yardb]") = []

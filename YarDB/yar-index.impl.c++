@@ -75,12 +75,37 @@ std::size_t span_count(
     return static_cast<std::size_t>(std::ranges::distance(first, last));
 }
 
+// Primary keys are int64. make_primary_key extracts integer_type and throws
+// bad_variant_access on a double, null, string, or bool. A truncated cast
+// would also disagree with match(), which compares mixed types through
+// primitive_equal / primitive_less (1.0 equals 1; 1.5 equals no id).
+bool integer_primary_bounds(const yar::db::object& selector)
+{
+    if(selector.has_value())
+        return selector.is_integer();
+
+    const auto ops = std::array{"$eq"s, "$gt"s, "$gte"s, "$lt"s, "$lte"s};
+    for(const auto& op : ops)
+    {
+        if(selector.has(op) and not selector[op].is_integer())
+            return false;
+    }
+    return true;
+}
+
 // The _id bound, then $head/$tail on key iterators, only when equality did
 // not already replace the range (same exclusive chain as before).
 yar::db::key_span<yar::db::primary_index_type> primary_span(
     const yar::db::object& selector,
     const yar::db::primary_index_type& keys)
 {
+    // A non-integer bound is not a map key. Scan every live id and let match()
+    // decide. $head/$tail on that full span would keep the first ids, not the
+    // first matches, so they are left for the caller only when the bound is
+    // an integer span.
+    if(not integer_primary_bounds(selector))
+        return {keys.cbegin(), keys.cend()};
+
     auto span = analyze_key_bounds(selector, keys, make_primary_key);
     if(not selector.has("$eq"s) and not selector.has_value())
     {
@@ -644,8 +669,8 @@ bool windowed(const yar::db::object& field)
 // Every bound is one the index answers exactly: an _id comparison span, or an
 // indexed field that is not a compound name. A pure $in is exact on a secondary
 // map because plan() turns it into discrete runs. The primary span is only $eq
-// and $gt/$gte/$lt/$lte, so an _id $in is the whole map (or the comparison
-// span beside it) and must be counted by match().
+// and $gt/$gte/$lt/$lte on integers, so an _id $in — or a non-integer bound,
+// which scans every id — must be counted by match().
 bool exact_bounds_only(const yar::db::object& selector, std::span<const std::string> indexed)
 {
     if(not selector.has_objects())
@@ -659,7 +684,7 @@ bool exact_bounds_only(const yar::db::object& selector, std::span<const std::str
         if(key != "_id"s and (key.contains('+') or not std::ranges::contains(indexed, key)))
             return false;
         const auto& field = selector[key];
-        if(key == "_id"s and is_pure_in(field))
+        if(key == "_id"s and (is_pure_in(field) or not integer_primary_bounds(field)))
             return false;
         return index_only_field_selector(field);
     });

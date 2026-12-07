@@ -842,6 +842,47 @@ auto test_set()
         require_eq(fixture.count(intersection), 2u);
     };
 
+    test_case("index count of a non-integer _id bound, [yardb]") = []
+    {
+        // Primary keys are int64. A double, null, or string bound used to throw
+        // bad_variant_access from std::get, so `$filter=_id eq 1.0` and
+        // `$filter=_id gt 1.5` failed instead of comparing the way match() does.
+        index_fixture fixture{"./index_id_non_integer.db"s};
+        fixture.add_keys({"status"s});
+        fixture.insert(object{{"_id"s, 1ll}, {"status"s, "A"s}});
+        fixture.insert(object{{"_id"s, 2ll}, {"status"s, "A"s}});
+        fixture.insert(object{{"_id"s, 3ll}, {"status"s, "B"s}});
+
+        require_eq(fixture.count(object{{"_id"s, 1.0}}), 1u);
+        require_eq(fixture.count(object{{"_id"s, 1.5}}), 0u);
+        require_eq(fixture.count(object{{"_id"s, 2ll}}), 1u);
+        require_eq(fixture.view_count(object{{"_id"s, 2ll}}), 1u);
+
+        auto gt = object{};
+        gt["_id"s] = object{{"$gt"s, 1.5}};
+        require_eq(fixture.count(gt), 2u);
+
+        auto eq = object{};
+        eq["_id"s] = object{{"$eq"s, 1.0}};
+        require_eq(fixture.count(eq), 1u);
+
+        auto both = object{{"status"s, "A"s}};
+        both["_id"s] = object{{"$gt"s, 1.5}};
+        require_eq(fixture.count(both), 1u);
+
+        auto lt_text = object{};
+        lt_text["_id"s] = object{{"$lt"s, "a"s}};
+        require_eq(fixture.count(lt_text), 3u);
+
+        auto gt_text = object{};
+        gt_text["_id"s] = object{{"$gt"s, "a"s}};
+        require_eq(fixture.count(gt_text), 0u);
+
+        auto eq_null = object{};
+        eq_null["_id"s] = nullptr;
+        require_eq(fixture.count(eq_null), 0u);
+    };
+
     return true;
 }
 

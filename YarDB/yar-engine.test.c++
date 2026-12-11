@@ -2449,6 +2449,54 @@ auto test_set()
             require_eq(static_cast<xson::integer_type>(documents[1]["_id"s]), static_cast<xson::integer_type>(mid["_id"s]));
             require_eq(static_cast<xson::integer_type>(documents[2]["_id"s]), static_cast<xson::integer_type>(high["_id"s]));
         };
+
+        section("A non-integer _id bound still resumes after the cursor") = [test_file]
+        {
+            // `$filter=_id gt 1.5` is a double bound. The primary span stays the
+            // whole map, and resume used to leave that bound alone, so the next
+            // page repeated the first rows.
+            auto engine = yar::db::engine{test_file};
+            constexpr auto collection = "SkipTokenDouble"s;
+            auto ids = std::vector<xson::integer_type>{};
+            for(auto n = 0; n < 4; ++n)
+            {
+                auto document = object{{"n"s, n}};
+                require_true(engine.create(collection, document).has_value());
+                ids.push_back(static_cast<xson::integer_type>(document["_id"s]));
+            }
+
+            auto lower = object{{"$top"s, 2ll}, {"$after_id"s, ids[1]}};
+            lower["_id"s] = object{{"$gt"s, 1.5}};
+            auto documents = object{};
+            require_true(engine.read(collection, lower, documents));
+            require_eq(documents.size(), 2u);
+            require_eq(static_cast<xson::integer_type>(documents[0]["_id"s]), ids[2]);
+            require_eq(static_cast<xson::integer_type>(documents[1]["_id"s]), ids[3]);
+
+            auto at_least = object{{"$top"s, 2ll}, {"$after_id"s, ids[1]}};
+            at_least["_id"s] = object{{"$gte"s, 1.0}};
+            documents = object{};
+            require_true(engine.read(collection, at_least, documents));
+            require_eq(documents.size(), 2u);
+            require_eq(static_cast<xson::integer_type>(documents[0]["_id"s]), ids[2]);
+            require_eq(static_cast<xson::integer_type>(documents[1]["_id"s]), ids[3]);
+
+            auto upper = object{{"$desc"s, true}, {"$top"s, 2ll}, {"$after_id"s, ids[2]}};
+            upper["_id"s] = object{{"$lt"s, 10.5}};
+            documents = object{};
+            require_true(engine.read(collection, upper, documents));
+            require_eq(documents.size(), 2u);
+            require_eq(static_cast<xson::integer_type>(documents[0]["_id"s]), ids[1]);
+            require_eq(static_cast<xson::integer_type>(documents[1]["_id"s]), ids[0]);
+
+            auto upper_inclusive = object{{"$desc"s, true}, {"$top"s, 2ll}, {"$after_id"s, ids[2]}};
+            upper_inclusive["_id"s] = object{{"$lte"s, 10.5}};
+            documents = object{};
+            require_true(engine.read(collection, upper_inclusive, documents));
+            require_eq(documents.size(), 2u);
+            require_eq(static_cast<xson::integer_type>(documents[0]["_id"s]), ids[1]);
+            require_eq(static_cast<xson::integer_type>(documents[1]["_id"s]), ids[0]);
+        };
     };
 
     test_case("an indexed filter reads in _id order, [yardb]") = []

@@ -1318,6 +1318,21 @@ bool yar::db::engine::read(
                 document["@odata.etag"s] = entity_tag(metadata.position);
             if(not orderby or primary_id_order)
             {
+                // resume_primary_key moves an integer _id bound past the cursor.
+                // A double, null, or string bound is left unchanged, and the
+                // primary span is then every live id. Rows on the already
+                // returned side would repeat, so the next page never advances.
+                if(after_id)
+                {
+                    const auto id = id_of(document);
+                    const auto cursor = static_cast<std::int64_t>(*after_id);
+                    const auto already_returned = query.has("$desc"s)
+                        ? id >= cursor
+                        : id <= cursor;
+                    if(already_returned)
+                        continue;
+                }
+
                 if(skip > 0)
                 {
                     --skip;

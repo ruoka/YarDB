@@ -4,9 +4,18 @@ Shipped features, fixes, and test harness work. **Newest first** within each mon
 
 For planned work see [development.md](development.md#development-roadmap). Historical design evaluations live under [archive/](archive/).
 
-**Current release:** [`v2.1.0`](https://github.com/ruoka/YarDB/releases/tag/v2.1.0).
+**Current release:** [`v2.1.1`](https://github.com/ruoka/YarDB/releases/tag/v2.1.1).
 
 ---
+
+## December 2026
+
+### Query
+
+| Item | Summary |
+|------|---------|
+| **Or-filter paging** | An `or` filter returns rows in `_id` order. `$skiptoken` resumes by `_id`, so a row in a later branch with a smaller `_id` appears on the following page instead of falling behind the cursor. |
+| **Non-integer `_id` resume** | A double, null, or string comparison on `_id` still scans every live id. The next `$top` page drops ids on the already-returned side of the cursor before `$skip` and `$top`, so it does not repeat the first rows. |
 
 ## November 2026
 

@@ -3003,7 +3003,21 @@ export inline auto read_with_parsed_filter(
             merge_or_branch_documents(merged, filtered, seen_ids);
         }
 
-        if(not paging.orderby.empty())
+        // Each branch is in _id order, but the merge appends branches in
+        // filter order. $skiptoken resumes by _id, so a later branch's smaller
+        // id would sit behind the cursor and never appear on the next page.
+        // Put the union in the same _id order a single scan would have used.
+        if(paging.orderby.empty())
+        {
+            auto& items = merged.get<xson::object::array>();
+            std::ranges::sort(items, [primary_desc](const xson::object& lhs, const xson::object& rhs)
+            {
+                const auto left_id = static_cast<xson::integer_type>(lhs["_id"s]);
+                const auto right_id = static_cast<xson::integer_type>(rhs["_id"s]);
+                return primary_desc ? left_id > right_id : left_id < right_id;
+            });
+        }
+        else
             yar::db::apply_orderby(merged, paging.orderby);
         if(not paging.orderby.empty() and query_selector.has("$after"s))
             omit_rows_through_keyset(merged, paging.orderby, query_selector["$after"s]);

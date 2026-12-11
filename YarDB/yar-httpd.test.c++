@@ -6860,6 +6860,72 @@ auto test_set()
             require_container_eq(ids, std::vector<xson::integer_type>{1, 3, 4});
         };
 
+        section("GET $filter or pages every branch instead of skipping a later smaller _id") = [setup, link_path]
+        {
+            for(const auto& status_value : {"A"s, "B"s, "A"s})
+            {
+                auto [post_status, post_reason, post_headers, post_body] = make_request(
+                    setup->port(),
+                    "POST"s,
+                    "/orpages"s,
+                    "{\"status\":\""s + status_value + "\"}"s);
+                require_eq(post_status, "201"s);
+                (void)post_reason;
+                (void)post_headers;
+                (void)post_body;
+            }
+
+            // Branch A is ids 1 and 3; branch B is id 2. Concatenating branches
+            // and resuming by _id used to drop id 2 after the first page.
+            auto ids = std::vector<xson::integer_type>{};
+            auto path = "/orpages?$filter=status%20eq%20'A'%20or%20status%20eq%20'B'&$top=1"s;
+            for(auto page = 0; page < 5; ++page)
+            {
+                auto [status, reason, headers, response_body] = make_request(setup->port(), "GET"s, path, ""s);
+                require_eq(status, "200"s);
+                (void)reason;
+                const auto rows = json::parse(response_body);
+                for(const auto& row : rows.get<object::array>())
+                    ids.push_back(static_cast<xson::integer_type>(row["_id"s]));
+                if(not headers.contains("link"s))
+                    break;
+                path = link_path(headers["link"s]);
+            }
+            require_container_eq(ids, std::vector<xson::integer_type>{1, 2, 3});
+        };
+
+        section("GET $filter or with $desc pages every branch in descending _id order") = [setup, link_path]
+        {
+            for(const auto& status_value : {"A"s, "B"s, "A"s})
+            {
+                auto [post_status, post_reason, post_headers, post_body] = make_request(
+                    setup->port(),
+                    "POST"s,
+                    "/orpagedesc"s,
+                    "{\"status\":\""s + status_value + "\"}"s);
+                require_eq(post_status, "201"s);
+                (void)post_reason;
+                (void)post_headers;
+                (void)post_body;
+            }
+
+            auto ids = std::vector<xson::integer_type>{};
+            auto path = "/orpagedesc?$filter=status%20eq%20'A'%20or%20status%20eq%20'B'&$desc=true&$top=1"s;
+            for(auto page = 0; page < 5; ++page)
+            {
+                auto [status, reason, headers, response_body] = make_request(setup->port(), "GET"s, path, ""s);
+                require_eq(status, "200"s);
+                (void)reason;
+                const auto rows = json::parse(response_body);
+                for(const auto& row : rows.get<object::array>())
+                    ids.push_back(static_cast<xson::integer_type>(row["_id"s]));
+                if(not headers.contains("link"s))
+                    break;
+                path = link_path(headers["link"s]);
+            }
+            require_container_eq(ids, std::vector<xson::integer_type>{3, 2, 1});
+        };
+
         section("GET without another row has no Link") = [setup]
         {
             auto [post_status, post_reason, post_headers, post_body] = make_request(

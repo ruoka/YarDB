@@ -2497,6 +2497,68 @@ auto test_set()
             require_eq(static_cast<xson::integer_type>(documents[0]["_id"s]), ids[1]);
             require_eq(static_cast<xson::integer_type>(documents[1]["_id"s]), ids[0]);
         };
+
+        section("A non-integer _id equality still resumes after an earlier cursor") = [test_file]
+        {
+            // `_id eq 2.0` is a double. resume_primary_key used to replace any
+            // non-integer equality with an empty span, so a later page whose
+            // cursor was an earlier id never returned the match. An or-filter
+            // page does that: one branch supplies the cursor, the equality
+            // branch is the next row.
+            auto engine = yar::db::engine{test_file};
+            constexpr auto collection = "SkipTokenDoubleEq"s;
+            auto ids = std::vector<xson::integer_type>{};
+            for(auto n = 0; n < 4; ++n)
+            {
+                auto document = object{{"n"s, n}};
+                require_true(engine.create(collection, document).has_value());
+                ids.push_back(static_cast<xson::integer_type>(document["_id"s]));
+            }
+
+            const auto as_double = [](xson::integer_type id)
+            {
+                return static_cast<xson::number_type>(id);
+            };
+
+            auto later = object{{"$top"s, 1ll}, {"$after_id"s, ids[0]}};
+            later["_id"s] = as_double(ids[2]);
+            auto documents = object{};
+            require_true(engine.read(collection, later, documents));
+            require_eq(documents.size(), 1u);
+            require_eq(static_cast<xson::integer_type>(documents[0]["_id"s]), ids[2]);
+
+            auto eq_later = object{{"$top"s, 1ll}, {"$after_id"s, ids[0]}};
+            eq_later["_id"s] = object{{"$eq"s, as_double(ids[2])}};
+            documents = object{};
+            require_true(engine.read(collection, eq_later, documents));
+            require_eq(documents.size(), 1u);
+            require_eq(static_cast<xson::integer_type>(documents[0]["_id"s]), ids[2]);
+
+            auto already = object{{"$top"s, 1ll}, {"$after_id"s, ids[2]}};
+            already["_id"s] = as_double(ids[2]);
+            documents = object{};
+            require_false(engine.read(collection, already, documents));
+            require_eq(documents.size(), 0u);
+
+            auto descending = object{{"$desc"s, true}, {"$top"s, 1ll}, {"$after_id"s, ids[3]}};
+            descending["_id"s] = as_double(ids[1]);
+            documents = object{};
+            require_true(engine.read(collection, descending, documents));
+            require_eq(documents.size(), 1u);
+            require_eq(static_cast<xson::integer_type>(documents[0]["_id"s]), ids[1]);
+
+            auto descending_done = object{{"$desc"s, true}, {"$top"s, 1ll}, {"$after_id"s, ids[1]}};
+            descending_done["_id"s] = as_double(ids[1]);
+            documents = object{};
+            require_false(engine.read(collection, descending_done, documents));
+            require_eq(documents.size(), 0u);
+
+            auto unmatched = object{{"$top"s, 1ll}, {"$after_id"s, ids[0]}};
+            unmatched["_id"s] = xson::number_type{0.5};
+            documents = object{};
+            require_false(engine.read(collection, unmatched, documents));
+            require_eq(documents.size(), 0u);
+        };
     };
 
     test_case("an indexed filter reads in _id order, [yardb]") = []

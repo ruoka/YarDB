@@ -4,7 +4,7 @@ Shipped features, fixes, and test harness work. **Newest first** within each mon
 
 For planned work see [development.md](development.md#development-roadmap). Historical design evaluations live under [archive/](archive/).
 
-**Current release:** [`v2.1.1`](https://github.com/ruoka/YarDB/releases/tag/v2.1.1).
+**Current release:** [`v2.1.2`](https://github.com/ruoka/YarDB/releases/tag/v2.1.2).
 
 ---
 
@@ -14,6 +14,7 @@ For planned work see [development.md](development.md#development-roadmap). Histo
 
 | Item | Summary |
 |------|---------|
+| **Double `_id` equality on resume** | A non-integer `_id` equality stays in force when `$skiptoken` points at a smaller id. `_id eq 2.0` still matches on the next page of an `or` filter after the first page returned the other branch. |
 | **Or-filter paging** | An `or` filter returns rows in `_id` order. `$skiptoken` resumes by `_id`, so a row in a later branch with a smaller `_id` appears on the following page instead of falling behind the cursor. |
 | **Non-integer `_id` resume** | A double, null, or string comparison on `_id` still scans every live id. The next `$top` page drops ids on the already-returned side of the cursor before `$skip` and `$top`, so it does not repeat the first rows. |
 

@@ -6926,6 +6926,40 @@ auto test_set()
             require_container_eq(ids, std::vector<xson::integer_type>{3, 2, 1});
         };
 
+        section("GET $filter or of double _id equalities pages the later id") = [setup, link_path]
+        {
+            for(auto n = 0; n < 4; ++n)
+            {
+                auto [post_status, post_reason, post_headers, post_body] = make_request(
+                    setup->port(),
+                    "POST"s,
+                    "/oreqpages"s,
+                    "{\"n\":"s + std::to_string(n) + "}"s);
+                require_eq(post_status, "201"s);
+                (void)post_reason;
+                (void)post_headers;
+                (void)post_body;
+            }
+
+            // `_id eq 2.0` is a double that matches id 2. Resuming after id 2
+            // used to reject that non-integer equality, so id 4 never appeared.
+            auto ids = std::vector<xson::integer_type>{};
+            auto path = "/oreqpages?$filter=_id%20eq%202.0%20or%20_id%20eq%204.0&$top=1"s;
+            for(auto page = 0; page < 5; ++page)
+            {
+                auto [status, reason, headers, response_body] = make_request(setup->port(), "GET"s, path, ""s);
+                require_eq(status, "200"s);
+                (void)reason;
+                const auto rows = json::parse(response_body);
+                for(const auto& row : rows.get<object::array>())
+                    ids.push_back(static_cast<xson::integer_type>(row["_id"s]));
+                if(not headers.contains("link"s))
+                    break;
+                path = link_path(headers["link"s]);
+            }
+            require_container_eq(ids, std::vector<xson::integer_type>{2, 4});
+        };
+
         section("GET without another row has no Link") = [setup]
         {
             auto [post_status, post_reason, post_headers, post_body] = make_request(

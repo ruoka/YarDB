@@ -1091,7 +1091,13 @@ void resume_primary_key(yar::db::object& query, xson::integer_type cursor)
     auto id_sel = query["_id"s];
     if(id_sel.has_value())
     {
-        if(not id_sel.is_integer() or excluded(static_cast<xson::integer_type>(id_sel)))
+        // A double, null, or string is not a map key. Replacing it with an
+        // empty span drops the row: `_id eq 2.0` matches id 2, and an or-filter
+        // page whose cursor is an earlier id must still return it. match()
+        // applies the comparison. The read loop skips ids already returned.
+        if(not id_sel.is_integer())
+            return;
+        if(excluded(static_cast<xson::integer_type>(id_sel)))
             reject();
         return;
     }
@@ -1103,7 +1109,9 @@ void resume_primary_key(yar::db::object& query, xson::integer_type cursor)
     if(id_sel.has("$eq"s))
     {
         const auto& exact = id_sel["$eq"s];
-        if(not exact.is_integer() or excluded(static_cast<xson::integer_type>(exact)))
+        if(not exact.is_integer())
+            return;
+        if(excluded(static_cast<xson::integer_type>(exact)))
             reject();
         return;
     }

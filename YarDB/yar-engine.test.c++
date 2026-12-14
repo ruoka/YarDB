@@ -55,9 +55,10 @@ void dump(yar::db::engine& engine, std::string_view collection)
     clog << "Dump " << collection << ":\n" << json::stringify(documents) << endl;
 };
 
+#if defined(__linux__)
 // Bytes one successor adds after the same two creates the failure test uses.
 // The live file's first append is that record, so the file-size cap stops on
-// its boundary.
+// its boundary. LD_PRELOAD + /proc/self/exe — Linux only; keep the TU building on macOS.
 std::uintmax_t failed_append_successor_bytes()
 {
     using namespace tester::basic;
@@ -402,6 +403,7 @@ void failed_delete_keeps_live_documents(std::uintmax_t marker_bytes)
     require_eq(static_cast<string>(bea[0]["name"s]), "bea"s);
     require_eq(reopened.count(collection, object{}), 2u);
 }
+#endif // defined(__linux__)
 
 auto test_set()
 {
@@ -3106,6 +3108,7 @@ auto test_set()
         };
     };
 
+#if defined(__linux__)
     test_case("appended delete records keep a live document when truncate fails, [yardb]") = []
     {
         using namespace tester::basic;
@@ -3135,6 +3138,7 @@ auto test_set()
             "failed delete leaves both documents live"sv,
             "engine_failed_delete_live.db"sv), 0);
     };
+#endif // defined(__linux__)
 
     test_case("group writes keep the history chain, [yardb]") = []
     {

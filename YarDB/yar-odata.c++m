@@ -1892,8 +1892,13 @@ export inline parsed_filter parse_filter(std::string_view filter_expr)
     return parse_filter_impl(filter_expr, 0, 0);
 }
 
-// Helper function to apply $select projection to documents
-inline auto apply_select(const xson::object& documents, std::string_view select_value)
+// Helper function to apply $select projection to documents.
+// `retained` names properties the client asked for by another option, such as
+// an $expand navigation. $select narrows stored fields and must not drop those.
+inline auto apply_select(
+    const xson::object& documents,
+    std::string_view select_value,
+    std::span<const std::string> retained = {})
 {
     auto fields = split_outside_quotes(select_value, ","sv) | std::ranges::to<std::vector<std::string_view>>();
 
@@ -1905,7 +1910,7 @@ inline auto apply_select(const xson::object& documents, std::string_view select_
 
     const auto& docs = documents.get<xson::object::array>();
 
-    auto project = [&fields](const xson::object& doc)
+    auto project = [&fields, retained](const xson::object& doc)
     {
         auto projected = xson::object{};
         if(doc.has("_id"s))
@@ -1914,6 +1919,12 @@ inline auto apply_select(const xson::object& documents, std::string_view select_
             projected["@odata.etag"s] = doc["@odata.etag"s];
 
         for(const auto field : fields)
+        {
+            if(doc.has(field))
+                projected[field] = doc[field];
+        }
+
+        for(const auto& field : retained)
         {
             if(doc.has(field))
                 projected[field] = doc[field];

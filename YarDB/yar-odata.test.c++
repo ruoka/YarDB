@@ -1985,6 +1985,33 @@ auto register_odata_tests()
                 };
             };
 
+            when("An expanded navigation is retained beside $select") = []
+            {
+                then("The navigation stays and unselected stored fields do not") = []
+                {
+                    auto customer = xson::object{{"_id"s, 7}, {"name"s, "Ada"s}};
+                    auto row = xson::object{{"_id"s, 1}, {"sku"s, "A"s}, {"qty"s, 2}};
+                    row["customer"s] = std::move(customer);
+                    auto missing = xson::object{};
+                    missing = nullptr;
+                    auto missed = xson::object{{"_id"s, 2}, {"sku"s, "B"s}, {"qty"s, 1}};
+                    missed["customer"s] = std::move(missing);
+                    auto docs = xson::object{xson::object::array{std::move(row), std::move(missed)}};
+                    const auto retained = std::vector<std::string>{"customer"s};
+
+                    const auto result = apply_select(docs, "sku"sv, retained);
+                    const auto& items = result.get<xson::object::array>();
+                    require_eq(items.size(), 2u);
+                    require_true(items[0].has("sku"s));
+                    require_false(items[0].has("qty"s));
+                    require_true(items[0]["customer"s].is_object());
+                    require_eq(static_cast<string>(items[0]["customer"s]["name"s]), "Ada"s);
+                    require_true(items[1].has("customer"s));
+                    require_true(items[1]["customer"s].is_null());
+                    require_false(items[1].has("qty"s));
+                };
+            };
+
             when("Select is empty") = [docs]
             {
                 then("Returns documents unchanged") = [docs]

@@ -4803,8 +4803,12 @@ export inline xson::object apply_compute(
     for(const auto& doc : documents.get<xson::object::array>())
     {
         auto row = doc;
+        // Clauses run left to right. A later alias such as LineTotal mul Tax
+        // has to see LineTotal from an earlier clause in this same $compute.
+        // Evaluating every clause on the original document leaves that alias
+        // null, and a $filter on it then drops every row.
         for(const auto& clause : clauses)
-            row[clause.alias] = evaluate_compute_clause(doc, clause);
+            row[clause.alias] = evaluate_compute_clause(row, clause);
         result.push_back(std::move(row));
     }
     return xson::object{std::move(result)};

@@ -4003,6 +4003,25 @@ auto register_odata_tests()
                 };
             };
 
+            when("A later clause uses an alias from an earlier clause") = []
+            {
+                const auto clauses = parse_compute(
+                    "Price mul Qty as LineTotal, LineTotal mul Tax as Gross"sv);
+                auto docs = object{object::array{
+                    object{{"Price"s, 10}, {"Qty"s, 2}, {"Tax"s, 3}},
+                }};
+                const auto result = apply_compute(docs, clauses);
+
+                then("Gross is LineTotal times Tax") = [result]
+                {
+                    const auto& row = result.get<object::array>()[0];
+                    require_true(row["LineTotal"s].is_integer());
+                    require_true(row["Gross"s].is_integer());
+                    require_eq(static_cast<integer_type>(row["LineTotal"s]), 20);
+                    require_eq(static_cast<integer_type>(row["Gross"s]), 60);
+                };
+            };
+
             when("Compute alias _id is rejected") = []
             {
                 then("parse_compute throws") = []

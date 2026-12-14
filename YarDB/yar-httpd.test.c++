@@ -67,7 +67,7 @@ private:
 // Helper function to parse HTTP status line and headers
 auto parse_http_response(net::endpointstream& stream, const string& method = ""s)
 {
-    auto version = ""s, status_code = ""s, reason = ""s;
+    auto status_code = ""s, reason = ""s;
     auto headers = ::http::headers{};
     auto body = ""s;
 
@@ -81,7 +81,6 @@ auto parse_http_response(net::endpointstream& stream, const string& method = ""s
     auto space1 = status_line.find(' ');
     if(space1 != std::string::npos)
     {
-        version = status_line.substr(0, space1);
         auto space2 = status_line.find(' ', space1 + 1);
         if(space2 != std::string::npos)
         {

@@ -2073,12 +2073,24 @@ private:
                 }
             }
 
+            // $expand inlines a navigation the client named. $select then runs
+            // and would otherwise keep only the listed stored fields, so
+            // `?$select=sku&$expand=customer` returned sku and dropped customer.
+            auto expanded_names = std::vector<std::string>{};
             if(params.contains("$expand"s))
             {
                 try
                 {
                     document = yar::http::odata::apply_expand(
                         document, params["$expand"s], collection_name, m_engine);
+                    const auto navigations = yar::http::odata::parse_expand_navigations(
+                        params["$expand"s]);
+                    if(navigations)
+                    {
+                        expanded_names.reserve(navigations->size());
+                        for(const auto& navigation : *navigations)
+                            expanded_names.push_back(navigation.name);
+                    }
                 }
                 catch(const std::invalid_argument& e)
                 {
@@ -2091,7 +2103,8 @@ private:
 
             if(params.contains("$select"s))
             {
-                document = yar::http::odata::apply_select(document, params["$select"s]);
+                document = yar::http::odata::apply_select(
+                    document, params["$select"s], expanded_names);
             }
             
             // Add OData metadata if requested

@@ -14,7 +14,8 @@ For planned work see [development.md](development.md#development-roadmap). Histo
 
 | Item | Summary |
 |------|---------|
-| **Capped HTTP client** | `deps/net` is `facc830`. The client caps a response before allocating it and discards an interim `1xx` before the final response. |
+| **Capped HTTP client** | `deps/net` on the v2.1.4 tag is `facc830`. The client caps a response before allocating it and discards an interim `1xx` before the final response. |
+| **Library pins after v2.1.4** | Master pins net4cpp [`v3.6.0`](https://github.com/ruoka/net4cpp/releases/tag/v3.6.0) (`791e7fe`), json4cpp [`v3.3.0`](https://github.com/ruoka/json4cpp/releases/tag/v3.3.0) (`235583f`), tester `b798ab8`, and cryptic `9c02ceb`. YarDB’s own number stays v2.1.4. |
 
 ### Query
 

@@ -4,11 +4,17 @@ Shipped features, fixes, and test harness work. **Newest first** within each mon
 
 For planned work see [development.md](development.md#development-roadmap). Historical design evaluations live under [archive/](archive/).
 
-**Current release:** [`v2.1.3`](https://github.com/ruoka/YarDB/releases/tag/v2.1.3).
+**Current release:** [`v2.1.4`](https://github.com/ruoka/YarDB/releases/tag/v2.1.4).
 
 ---
 
 ## December 2026
+
+### HTTP
+
+| Item | Summary |
+|------|---------|
+| **Capped HTTP client** | `deps/net` is `facc830`. The client caps a response before allocating it and discards an interim `1xx` before the final response. |
 
 ### Query
 

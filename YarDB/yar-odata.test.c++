@@ -2558,6 +2558,68 @@ auto register_odata_tests()
                     std::remove((test_file + ".pid").c_str());
                 };
             };
+
+            when("customer_id is a whole JSON number") = [test_file]
+            {
+                // JSON `1.0` is number_type. match() treats it as _id 1.
+                // Treating every non-integer as unusable nested null and dropped the customer.
+                std::remove(test_file.c_str());
+                std::remove((test_file + ".pid").c_str());
+
+                auto engine = yar::db::engine{test_file};
+                auto customer = xson::object{{"name"s, "Ada"s}};
+                require_true(engine.create("customers"s, customer).has_value());
+                const auto customer_id = static_cast<xson::integer_type>(customer["_id"s]);
+
+                auto order = xson::object{
+                    {"customer_id"s, static_cast<xson::number_type>(customer_id)},
+                    {"total"s, 4}
+                };
+                require_true(order["customer_id"s].is_number());
+                require_true(engine.create("orders"s, order).has_value());
+
+                auto fractional = xson::object{
+                    {"customer_id"s, static_cast<xson::number_type>(customer_id) + 0.5},
+                    {"total"s, 5}
+                };
+                require_true(engine.create("orders"s, fractional).has_value());
+
+                auto documents = xson::object{};
+                require_true(engine.read("orders"s, xson::object{}, documents));
+                const auto expanded = apply_expand(documents, "customer"sv, "orders"s, engine);
+
+                then("A whole number nests the customer and a fraction nests null") = [expanded, customer_id, test_file]
+                {
+                    require_true(expanded.is_array());
+                    auto saw_whole = false;
+                    auto saw_fraction = false;
+                    for(const auto& doc : expanded.get<xson::object::array>())
+                    {
+                        require_true(doc.has("customer_id"s));
+                        require_true(doc["customer_id"s].is_number());
+                        const auto key = static_cast<xson::number_type>(doc["customer_id"s]);
+                        if(key == static_cast<xson::number_type>(customer_id))
+                        {
+                            require_true(doc.has("customer"s));
+                            require_true(doc["customer"s].is_object());
+                            check_eq(static_cast<xson::integer_type>(doc["customer"s]["_id"s]), customer_id);
+                            check_eq(static_cast<std::string>(doc["customer"s]["name"s]), "Ada"s);
+                            saw_whole = true;
+                        }
+                        else
+                        {
+                            require_true(doc.has("customer"s));
+                            require_true(doc["customer"s].is_null());
+                            saw_fraction = true;
+                        }
+                    }
+                    require_true(saw_whole);
+                    require_true(saw_fraction);
+
+                    std::remove(test_file.c_str());
+                    std::remove((test_file + ".pid").c_str());
+                };
+            };
         };
     };
 

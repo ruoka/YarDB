@@ -3072,7 +3072,9 @@ export inline auto read_with_parsed_filter(
 }
 
 // Relationship convention for $expand=singular:
-// - v1 primary: {singular}_id → related collection _id (integer)
+// - v1 primary: {singular}_id → related collection _id. An integer matches
+//   that key. A JSON number such as 1.0 is number_type, and match() treats a
+//   whole value in the int64 range as that same _id.
 // - unique secondary: else {singular}_{UniqueKey} → a key in engine.unique_keys(related)
 //   (primitive value; non-unique secondaries are never used). Primary wins when
 //   {singular}_id is present. Missing FK fields leave the document unchanged;
@@ -3282,6 +3284,30 @@ inline void nest_expanded_document(
     document[std::string{navigation}] = related;
 }
 
+// Primary keys are int64. JSON `1` is integer_type and `1.0` / `1e0` are
+// number_type. match() equates a whole double in the int64 range with that
+// id (same rule as index whole_int64). 2^63 is not an int64; casting it is
+// undefined. -2^63 is int64 min and is an exact double.
+inline std::optional<xson::integer_type> whole_primary_id(const xson::object& value)
+{
+    if(value.is_integer())
+        return static_cast<xson::integer_type>(value);
+
+    if(not value.is_number())
+        return std::nullopt;
+
+    const auto number = static_cast<xson::number_type>(value);
+    if(not std::isfinite(number))
+        return std::nullopt;
+
+    constexpr auto two_63 = 9223372036854775808.0;
+    if(number == -two_63)
+        return std::numeric_limits<xson::integer_type>::min();
+    if(number < -two_63 or number >= two_63 or number != std::trunc(number))
+        return std::nullopt;
+    return static_cast<xson::integer_type>(number);
+}
+
 inline void expand_document(
     xson::object& document,
     const expand_navigation& navigation,
@@ -3292,8 +3318,11 @@ inline void expand_document(
 
     if(document.has(primary_field))
     {
-        const auto& ref = document[primary_field];
-        if(not ref.is_integer())
+        // A present but unusable FK (null, string, 1.5) nests null and does
+        // not fall through to a unique secondary. A whole number does: it is
+        // the same primary key match() would accept.
+        const auto related_id = whole_primary_id(document[primary_field]);
+        if(not related_id)
         {
             document[navigation.name] = nullptr;
             return;
@@ -3309,12 +3338,11 @@ inline void expand_document(
             return;
         }
 
-        const xson::integer_type related_id = ref;
         nest_expanded_document(
             document,
             navigation.name,
             related_collection,
-            xson::object{"_id"s, related_id},
+            xson::object{"_id"s, *related_id},
             navigation.select,
             engine);
         return;

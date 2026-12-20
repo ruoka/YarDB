@@ -5332,6 +5332,45 @@ auto test_set()
         };
     };
 
+    test_case("MCP Streamable HTTP initialize uses /mcp, [yardb]") = []
+    {
+        // Collection routes used to win over net's /mcp Streamable HTTP handler,
+        // so POST initialize stored the JSON-RPC body as a document in `mcp`.
+        const auto test_file = "./httpd_mcp_streamable_test.db";
+        auto setup = std::make_shared<fixture>(test_file);
+
+        section("POST /mcp initialize returns MCP-Session-Id and stores no document") = [setup]
+        {
+            const auto init = R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}})"s;
+            auto [status, reason, headers, body] = make_request(
+                setup->port(), "POST"s, "/mcp"s, init
+            );
+            require_eq(status, "200"s);
+            require_eq(reason, "OK"s);
+            require_true(headers.contains("mcp-session-id"s));
+            require_false(headers["mcp-session-id"s].empty());
+            check_contains(body, "protocolVersion"s);
+            check_contains(body, "yardb"s);
+            (void)reason;
+
+            auto [list_status, list_reason, list_headers, list_body] = make_request(
+                setup->port(), "GET"s, "/"s, ""s
+            );
+            require_eq(list_status, "200"s);
+            require_eq(list_body.find("\"mcp\""s), std::string::npos);
+            (void)list_reason;
+            (void)list_headers;
+
+            auto [get_status, get_reason, get_headers, get_body] = make_request(
+                setup->port(), "GET"s, "/mcp"s, ""s
+            );
+            require_eq(get_status, "405"s);
+            (void)get_reason;
+            (void)get_headers;
+            (void)get_body;
+        };
+    };
+
     test_case("enable_mcp(false) detaches native MCP routes, [yardb]") = []
     {
         // Constructor attaches MCP by default, then yardb --no-mcp calls
@@ -5370,6 +5409,36 @@ auto test_set()
             (void)response_body;
         };
 
+        section("GET POST DELETE /mcp return 404 after disable") = [setup]
+        {
+            // Streamable HTTP captures m_mcp. Leaving those routes after reset
+            // is a use-after-free; /mcp must not fall through to a collection.
+            auto [get_status, get_reason, get_headers, get_body] = make_request(
+                setup->port(), "GET"s, "/mcp"s, ""s
+            );
+            require_eq(get_status, "404"s);
+            (void)get_reason;
+            (void)get_headers;
+            (void)get_body;
+
+            const auto init = R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}})"s;
+            auto [post_status, post_reason, post_headers, post_body] = make_request(
+                setup->port(), "POST"s, "/mcp"s, init
+            );
+            require_eq(post_status, "404"s);
+            (void)post_reason;
+            (void)post_headers;
+            (void)post_body;
+
+            auto [delete_status, delete_reason, delete_headers, delete_body] = make_request_with_headers(
+                setup->port(), "DELETE"s, "/mcp"s, {{"MCP-Session-Id", "deadbeef"}}, ""s
+            );
+            require_eq(delete_status, "404"s);
+            (void)delete_reason;
+            (void)delete_headers;
+            (void)delete_body;
+        };
+
         section("REST still works after MCP disable") = [setup]
         {
             auto [status, reason, headers, body] = make_request(
@@ -5392,6 +5461,27 @@ auto test_set()
             (void)reason;
             (void)headers;
             (void)response_body;
+        };
+
+        section("rebuild_routes after disable keeps /mcp detached") = [setup]
+        {
+            setup->get_server().configure_authentication(
+                is_public_api_path,
+                [](string_view) { return true; }
+            );
+            require_false(setup->get_server().mcp_enabled());
+
+            auto [status, reason, headers, body] = make_request_with_headers(
+                setup->port(),
+                "DELETE"s,
+                "/mcp"s,
+                {{"Authorization", "Bearer anything"}, {"MCP-Session-Id", "deadbeef"}},
+                ""s
+            );
+            require_eq(status, "404"s);
+            (void)reason;
+            (void)headers;
+            (void)body;
         };
 
         section("rebuild_routes after disable keeps MCP detached") = [setup]

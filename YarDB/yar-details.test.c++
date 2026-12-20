@@ -183,6 +183,23 @@ auto register_details_tests()
         };
     };
 
+    scenario("validate_collection_name rejects reserved mcp, [yardb]") = []
+    {
+        given("The Streamable HTTP collection name") = []
+        {
+            when("Validating the name") = []
+            {
+                then("Throws invalid_argument") = []
+                {
+                    require_throws_as<std::invalid_argument>([]
+                    {
+                        validate_collection_name("mcp"sv);
+                    });
+                };
+            };
+        };
+    };
+
     return true;
 }
 

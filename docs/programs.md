@@ -498,7 +498,8 @@ YarDB exposes [MCP](https://modelcontextprotocol.io/) tools over native HTTP+SSE
 
 | Transport | Entry | Notes |
 |-----------|-------|-------|
-| **Native HTTP/SSE** (default) | `yardb` (`--mcp`, `--no-mcp` to disable) | `GET /sse` + `POST /messages/`; engine-backed tools; Host/Origin guards |
+| **Native HTTP/SSE** (default) | `yardb` (`--mcp`, `--no-mcp` to disable) | `GET /_sse` + `POST /_messages/`; engine-backed tools; Host/Origin guards |
+| **Native Streamable HTTP** (default) | `yardb` (`--mcp`, `--no-mcp` to disable) | `POST /mcp` with `MCP-Session-Id`; `mcp` is not a data collection |
 | **Python stdio** (reference) | `tools/yardb_mcp.py` | stdlib only; proxies HTTP to a running `yardb` |
 | **Python HTTP/SSE** (reference) | `tools/yardb_mcp_sse.py` | optional deps; default `http://127.0.0.1:8000/sse` |
 

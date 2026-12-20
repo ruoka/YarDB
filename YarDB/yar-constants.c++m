@@ -22,10 +22,13 @@ inline constexpr auto reserved_collection_db = "_db";  // System collection cont
 inline constexpr auto reserved_collection_health = "health";  // GET /health liveness probe (not a data collection)
 inline constexpr auto reserved_collection_ready = "ready";    // GET /ready readiness probe (not a data collection)
 inline constexpr auto reserved_collection_metrics = "metrics"; // GET /metrics Prometheus scrape (not a data collection)
+inline constexpr auto reserved_collection_mcp = "mcp"; // POST /mcp Streamable HTTP (not a data collection)
 
 // Native MCP (HTTP+SSE). Under the reserved path prefix so `messages` stays a data collection.
 inline constexpr auto reserved_mcp_sse_path = "/_sse";
 inline constexpr auto reserved_mcp_messages_path = "/_messages/";
+// net4cpp Streamable HTTP is fixed at /mcp, which would otherwise be a collection route.
+inline constexpr auto reserved_mcp_streamable_path = "/mcp";
 
 // Query parameter limits
 inline constexpr long long max_query_top = 10000;           // Maximum value for $top query parameter

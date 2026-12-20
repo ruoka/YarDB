@@ -30,13 +30,13 @@ constexpr auto correlation_id_header = "x-correlation-id"sv;
 // Cached correlation ID header string (headers API requires std::string)
 const auto correlation_id_header_str = std::string{correlation_id_header};
 
-// Collection routes exclude public probe path segments (/health, /ready, /metrics).
-// Admin and MCP routes use the reserved '_' path prefix (`/_db`, `/_sse`, `/_messages`)
-// and never match `[a-z]…`, so they need no exclusion here.
-inline const auto collection_route = "/(?!health$|ready$|metrics$)[a-z][a-z0-9_-]*"s;
-inline const auto collection_route_with_query = "/(?!health$|ready$|metrics$)[a-z][a-z0-9_-]*(\\?.*)?"s;
-inline const auto collection_route_with_id = "/(?!health$|ready$|metrics$)[a-z][a-z0-9_-]*/[0-9]+"s;
-inline const auto collection_route_with_history = "/(?!health$|ready$|metrics$)[a-z][a-z0-9_-]*/[0-9]+/history"s;
+// Collection routes exclude public probe path segments (/health, /ready, /metrics)
+// and Streamable HTTP (`/mcp`). Admin and SSE MCP routes use the reserved '_' path
+// prefix (`/_db`, `/_sse`, `/_messages`) and never match `[a-z]…`.
+inline const auto collection_route = "/(?!health$|ready$|metrics$|mcp$)[a-z][a-z0-9_-]*"s;
+inline const auto collection_route_with_query = "/(?!health$|ready$|metrics$|mcp$)[a-z][a-z0-9_-]*(\\?.*)?"s;
+inline const auto collection_route_with_id = "/(?!health$|ready$|metrics$|mcp$)[a-z][a-z0-9_-]*/[0-9]+"s;
+inline const auto collection_route_with_history = "/(?!health$|ready$|metrics$|mcp$)[a-z][a-z0-9_-]*/[0-9]+/history"s;
 
 // Handler type aliases for middleware composition
 using handler = ::http::callback;
@@ -452,6 +452,21 @@ private:
             {
                 return ::http::make_error_response(status_not_found, "Not Found"sv);
             });
+
+        // Streamable HTTP is registered at /mcp(\\?.*)? and captures m_mcp.
+        // Collection routes no longer match /mcp, so a leftover handler is a
+        // use-after-free on DELETE /mcp after enable_mcp(false).
+        const auto streamable = std::string{yar::db::reserved_mcp_streamable_path} + "(\\?.*)?"s;
+        auto gone = []([[maybe_unused]] ::http::request_view req,
+                       [[maybe_unused]] ::http::body_view body,
+                       [[maybe_unused]] ::http::headers& hdr) -> ::http::response_with_headers
+        {
+            return ::http::make_error_response(status_not_found, "Not Found"sv);
+        };
+        m_server.get(streamable).response("text/plain"sv, gone);
+        m_server.post(streamable).response("text/plain"sv, gone);
+        m_server.destroy(streamable).response("text/plain"sv, gone);
+        m_server.options(streamable).response("text/plain"sv, gone);
     }
 
     void attach_mcp()

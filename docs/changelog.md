@@ -4,7 +4,7 @@ Shipped features, fixes, and test harness work. **Newest first** within each mon
 
 For planned work see [development.md](development.md#development-roadmap). Historical design evaluations live under [archive/](archive/).
 
-**Current release:** [`v2.1.4`](https://github.com/ruoka/YarDB/releases/tag/v2.1.4).
+**Current release:** [`v2.1.5`](https://github.com/ruoka/YarDB/releases/tag/v2.1.5).
 
 ---
 
@@ -22,6 +22,7 @@ For planned work see [development.md](development.md#development-roadmap). Histo
 
 | Item | Summary |
 |------|---------|
+| **Whole-number `$expand` foreign key** | `$expand` resolves `{singular}_id` when the value is a whole JSON number such as `1.0`. A non-integer such as `1.5` still nests null. |
 | **`$compute` left to right** | A comma-separated `$compute` evaluates each clause on the document produced by the clause before it, so a later alias can use an earlier one. A `$filter` on that alias sees the computed value. |
 | **`$expand` with `$select`** | `$select` keeps `$expand` navigations. A query that names both returns the projected fields and the related documents. |
 | **Double `_id` equality on resume** | A non-integer `_id` equality stays in force when `$skiptoken` points at a smaller id. `_id eq 2.0` still matches on the next page of an `or` filter after the first page returned the other branch. |

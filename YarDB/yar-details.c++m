@@ -475,21 +475,73 @@ inline auto validate_collection_name(std::string_view collection_name)
     return std::string{collection_name};
 }
 
+// Short type tokens for YarDB HTTP problem details. Title stays the HTTP
+// reason phrase. Type URIs wait for a published catalogue.
+inline auto store_problem_type(std::string_view status_line) -> std::string_view
+{
+    if(status_line.starts_with("400"sv) or status_line.starts_with("422"sv))
+        return "invalid"sv;
+    if(status_line.starts_with("401"sv))
+        return "unauthorized"sv;
+    if(status_line.starts_with("404"sv))
+        return "not-found"sv;
+    if(status_line.starts_with("406"sv))
+        return "not-acceptable"sv;
+    if(status_line.starts_with("409"sv))
+        return "conflict"sv;
+    if(status_line.starts_with("412"sv))
+        return "precondition-failed"sv;
+    if(status_line.starts_with("424"sv))
+        return "failed-dependency"sv;
+    if(status_line.starts_with("500"sv))
+        return "internal"sv;
+    return "about:blank"sv;
+}
+
+inline auto store_problem(
+    ::http::status status_line,
+    std::string_view detail,
+    std::optional<::http::headers> extra_headers = std::nullopt)
+{
+    return ::http::problem_details{
+        .type = std::string{store_problem_type(status_line)},
+        .status = std::move(status_line),
+        .detail = std::string{detail},
+        .extra_headers = std::move(extra_headers),
+    };
+}
+
+inline auto problem_response(
+    ::http::status status_line,
+    std::string_view detail,
+    std::optional<::http::headers> extra_headers = std::nullopt)
+    -> ::http::response_with_headers
+{
+    return store_problem(std::move(status_line), detail, std::move(extra_headers));
+}
+
+inline auto problem_body(::http::status status_line, std::string_view detail)
+{
+    return xson::json::parse(store_problem(std::move(status_line), detail).body());
+}
+
+inline auto document_not_found_response(std::string_view collection, xson::integer_type id)
+    -> ::http::response_with_headers
+{
+    auto problem = store_problem(status_not_found, "Document not found"sv);
+    problem.add_extension("collection"s, collection);
+    problem.add_extension_json("id"s, std::to_string(id));
+    return problem;
+}
+
 inline auto not_acceptable_response()
 {
-    auto error = xson::object{
-        {"error", "Not Acceptable"s},
-        {"message", "Only application/json is supported"s}
-    };
-    return std::make_pair(status_not_acceptable, xson::json::stringify(error));
+    return problem_response(status_not_acceptable, "Only application/json is supported"sv);
 }
 
 inline ::http::response_with_headers not_acceptable_response_with_headers()
 {
-    return ::http::make_error_response(
-        status_not_acceptable,
-        "Not Acceptable"sv,
-        "Only application/json is supported"sv);
+    return not_acceptable_response();
 }
 
 // Query parameter parsing
@@ -515,31 +567,6 @@ struct handler_context {
     {}
 };
 
-
-// Error response helper - creates standardized error responses
-template<typename Result>
-inline Result make_error_response(const std::string& status, const std::string& error_type, const std::string& message)
-{
-    if constexpr(std::is_same_v<Result, ::http::response_with_headers>)
-        return ::http::make_error_response(status, error_type, message);
-
-    auto error = xson::object{
-        {"error", error_type},
-        {"message", message}
-    };
-    return std::make_pair(status, xson::json::stringify(error));
-}
-
-// Specialized versions for common error types
-inline ::http::response_with_headers make_error_response_with_headers(const std::string& status, const std::string& error_type, const std::string& message)
-{
-    return ::http::make_error_response(status, error_type, message);
-}
-
-inline auto make_error_response_simple(const std::string& status, const std::string& error_type, const std::string& message)
-{
-    return make_error_response<std::tuple<std::string, std::string>>(status, error_type, message);
-}
 
 // Strip a matching pair of surrounding quotes from a strong ETag.
 inline auto strip_etag_quotes(std::string_view etag)

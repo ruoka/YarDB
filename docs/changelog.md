@@ -14,8 +14,9 @@ For planned work see [development.md](development.md#development-roadmap). Histo
 
 | Item | Summary |
 |------|---------|
+| **RFC 9457 problem details** | Store HTTP errors use `http::problem_details` from net `c860995`. Bodies carry `type`, `title`, `status`, and `detail` with `Content-Type: application/problem+json`. Conflict responses still set `Location`. MCP JSON-RPC tool payloads stay tool results. |
 | **Capped HTTP client** | `deps/net` on the v2.1.4 tag is `facc830`. The client caps a response before allocating it and discards an interim `1xx` before the final response. |
-| **Library pins after v2.1.4** | Master pins tester [`v3.1.1`](https://github.com/ruoka/tester/releases/tag/v3.1.1) (`f6cd8b6`), net4cpp `8e8038e` (Streamable HTTP and `MCP-Session-Id`, after [`v3.6.0`](https://github.com/ruoka/net4cpp/releases/tag/v3.6.0)), json4cpp [`v3.3.0`](https://github.com/ruoka/json4cpp/releases/tag/v3.3.0) (`92ef62c`), and cryptic [`v3.0.2`](https://github.com/ruoka/cryptic/releases/tag/v3.0.2) (`fa3585b`). The three library commits record that tester pin and keep their own numbers. YarDB’s own number stays v2.1.4. |
+| **Library pins after v2.1.4** | Master pins tester [`v3.1.1`](https://github.com/ruoka/tester/releases/tag/v3.1.1) (`f6cd8b6`), net4cpp `c860995` (RFC 9457 `problem_details`, after Streamable HTTP and [`v3.6.0`](https://github.com/ruoka/net4cpp/releases/tag/v3.6.0)), json4cpp [`v3.3.0`](https://github.com/ruoka/json4cpp/releases/tag/v3.3.0) (`92ef62c`), and cryptic [`v3.0.2`](https://github.com/ruoka/cryptic/releases/tag/v3.0.2) (`fa3585b`). The three library commits record that tester pin and keep their own numbers. YarDB’s own number stays v2.1.4. |
 | **Streamable HTTP `/mcp`** | `POST /mcp` is MCP Streamable HTTP, not a collection create. `mcp` is a reserved collection name. `--no-mcp` answers `/mcp` with 404. |
 
 ### Query

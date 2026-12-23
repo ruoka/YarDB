@@ -185,6 +185,18 @@ auto make_request_with_headers(const string& port, const string& method, const s
     return parse_http_response(stream, method);
 }
 
+
+void require_problem(const ::http::headers& headers, const object& error,
+                     string_view type, string_view title, xson::integer_type status)
+{
+    tester::assertions::require_true(headers.contains("content-type"s));
+    tester::assertions::require_eq(headers["content-type"s], "application/problem+json"s);
+    tester::assertions::require_eq(static_cast<string>(error["type"s]), string{type});
+    tester::assertions::require_eq(static_cast<string>(error["title"s]), string{title});
+    tester::assertions::require_eq(error["status"s], status);
+    tester::assertions::require_true(error.has("detail"s));
+}
+
 auto test_set()
 {
     using namespace tester::basic;
@@ -231,7 +243,7 @@ auto test_set()
             require_eq(status, "409"s);
             require_eq(reason, "Conflict"s);
             auto error = json::parse(response_body);
-            require_eq(static_cast<string>(error["error"s]), "Conflict"s);
+            require_problem(headers, error, "conflict"sv, "Conflict"sv, 409);
 
             auto [get_status, get_reason, get_headers, get_body] = make_request(
                 setup->port(), "GET"s, "/dupids/"s + std::to_string(id), ""s
@@ -282,10 +294,7 @@ auto test_set()
             
             // Verify error object structure
             auto error = json::parse(response_body);
-            require_true(error.has("error"s));
-            const string error_msg = error["error"s];
-            require_eq(error_msg, "Not Found"s);
-            require_true(error.has("message"s));
+            require_problem(headers, error, "not-found"sv, "Not Found"sv, 404);
             require_true(error.has("collection"s));
             require_true(error.has("id"s));
         };
@@ -336,8 +345,8 @@ auto test_set()
             
             // Verify error object structure
             auto error = json::parse(response_body);
-            require_true(error.has("error"s));
-            const string error_msg = error["error"s];
+            require_true(error.has("title"s));
+            const string error_msg = error["title"s];
             require_eq(error_msg, "Not Found"s);
         };
 
@@ -352,10 +361,7 @@ auto test_set()
             
             // Verify error object structure
             auto error = json::parse(response_body);
-            require_true(error.has("error"s));
-            const string error_msg = error["error"s];
-            require_eq(error_msg, "Bad Request"s);
-            require_true(error.has("message"s));
+            require_problem(headers, error, "invalid"sv, "Bad Request"sv, 400);
         };
 
         // After a completed fraction, a bare "-" must not be accepted as 0 (stale
@@ -370,8 +376,8 @@ auto test_set()
             require_eq(reason, "Bad Request"s);
 
             auto error = json::parse(response_body);
-            require_true(error.has("error"s));
-            require_eq(static_cast<string>(error["error"s]), "Bad Request"s);
+            require_true(error.has("title"s));
+            require_eq(static_cast<string>(error["title"s]), "Bad Request"s);
         };
 
         section("POST with oversized Content-Length returns 413 Payload Too Large") = [setup]
@@ -528,7 +534,7 @@ auto test_set()
             require_eq(status, "404"s);
             require_eq(reason, "Not Found"s);
             const auto error = json::parse(response_body);
-            require_eq(error["error"s].get<string>(), "Not Found"s);
+            require_problem(headers, error, "not-found"sv, "Not Found"sv, 404);
             require_eq(error["collection"s].get<string>(), "missingpatches"s);
             require_eq(error["id"s], xson::integer_type{99999});
 
@@ -1984,8 +1990,8 @@ auto test_set()
             require_eq(join_status, "422"s);
             require_eq(join_reason, "Unprocessable Entity"s);
             auto join_error = json::parse(join_body);
-            require_eq(join_error["error"s].get<string>(), "Unprocessable Entity"s);
-            require_true(join_error["message"s].get<string>().find("not supported"s) != string::npos);
+            require_problem(join_headers, join_error, "invalid"sv, "Unprocessable Entity"sv, 422);
+            require_true(join_error["detail"s].get<string>().find("not supported"s) != string::npos);
 
             auto [select_status, select_reason, select_headers, select_body] = make_request(
                 setup->port(), "GET"s,
@@ -1995,7 +2001,7 @@ auto test_set()
             require_eq(select_status, "422"s);
             require_eq(select_reason, "Unprocessable Entity"s);
             auto select_error = json::parse(select_body);
-            require_true(select_error["message"s].get<string>().find("$select"s) != string::npos);
+            require_true(select_error["detail"s].get<string>().find("$select"s) != string::npos);
         };
 
         section("GET with invalid $filter returns 400 Bad Request") = [setup]
@@ -2008,12 +2014,8 @@ auto test_set()
             require_eq(status, "400"s);
             require_eq(reason, "Bad Request"s);
             
-            // Should return error message
             auto error = json::parse(response_body);
-            require_true(error.has("error"s));
-            const string error_msg = error["error"s];
-            require_eq(error_msg, "Bad Request"s);
-            require_true(error.has("message"s));
+            require_problem(headers, error, "invalid"sv, "Bad Request"sv, 400);
         };
 
         section("GET with $count=true returns count only") = [setup]
@@ -2316,8 +2318,8 @@ auto test_set()
             (void)reason;
             (void)headers;
             auto error = json::parse(body);
-            require_true(error.has("message"s));
-            require_true(error["message"s].get<string>().contains("$top"s));
+            require_true(error.has("detail"s));
+            require_true(error["detail"s].get<string>().contains("$top"s));
         };
 
         section("GET $apply with $top is rejected") = [setup]
@@ -2331,7 +2333,7 @@ auto test_set()
             (void)reason;
             (void)headers;
             auto error = json::parse(body);
-            require_true(error.has("message"s));
+            require_true(error.has("detail"s));
         };
 
         section("GET $apply with $count=true is rejected not short-circuited") = [setup]
@@ -2346,8 +2348,8 @@ auto test_set()
             (void)reason;
             (void)headers;
             auto error = json::parse(body);
-            require_true(error.has("message"s));
-            require_true(error["message"s].get<string>().contains("$count"s));
+            require_true(error.has("detail"s));
+            require_true(error["detail"s].get<string>().contains("$count"s));
         };
 
         section("GET filter(...)/groupby(...) applies pipeline filter") = [setup]
@@ -2584,7 +2586,7 @@ auto test_set()
             (void)reason;
             (void)headers;
             auto error = json::parse(body);
-            require_true(error["message"s].get<string>().contains("$compute"s));
+            require_true(error["detail"s].get<string>().contains("$compute"s));
         };
 
         section("GET aggregate($count as Total) counts every document") = [setup]
@@ -2818,7 +2820,7 @@ auto test_set()
             (void)reason;
             (void)headers;
             auto error = json::parse(body);
-            require_true(error["message"s].get<string>().contains("primitive"s));
+            require_true(error["detail"s].get<string>().contains("primitive"s));
         };
 
         section("GET multi-key groupby rejects alias _id") = [setup]
@@ -2832,7 +2834,7 @@ auto test_set()
             (void)reason;
             (void)headers;
             auto error = json::parse(body);
-            require_true(error["message"s].get<string>().contains("_id"s));
+            require_true(error["detail"s].get<string>().contains("_id"s));
         };
 
         section("GET multi-key groupby rejects a transformation after the group list") = [setup]
@@ -2846,7 +2848,7 @@ auto test_set()
             (void)reason;
             (void)headers;
             auto error = json::parse(body);
-            require_true(error["message"s].get<string>().contains("transformation"s));
+            require_true(error["detail"s].get<string>().contains("transformation"s));
 
             auto [step_status, step_reason, step_headers, step_body] = make_request(
                 setup->port(),
@@ -2857,7 +2859,7 @@ auto test_set()
             (void)step_reason;
             (void)step_headers;
             auto step_error = json::parse(step_body);
-            require_true(step_error["message"s].get<string>().contains("final"s));
+            require_true(step_error["detail"s].get<string>().contains("final"s));
         };
 
         section("GET filter(...)/groupby((country,status)) applies the pipeline filter") = [setup]
@@ -2925,7 +2927,7 @@ auto test_set()
             (void)reason;
             (void)headers;
             auto error = json::parse(body);
-            require_true(error["message"s].get<string>().contains("_id"s));
+            require_true(error["detail"s].get<string>().contains("_id"s));
         };
 
         section("GET aggregate($count) without an alias is rejected") = [setup]
@@ -2939,7 +2941,7 @@ auto test_set()
             (void)reason;
             (void)headers;
             auto error = json::parse(body);
-            require_true(error["message"s].get<string>().contains("$count"s));
+            require_true(error["detail"s].get<string>().contains("$count"s));
         };
     };
 
@@ -2990,7 +2992,7 @@ auto test_set()
             );
             require_eq(status1, "400"s);
             auto error1 = json::parse(body1);
-            require_eq(error1["error"s].get<string>(), "Bad Request"s);
+            require_eq(error1["title"s].get<string>(), "Bad Request"s);
             
             // Keys not an array
             auto [status2, reason2, _unused2, body2] = make_request(
@@ -2998,7 +3000,7 @@ auto test_set()
             );
             require_eq(status2, "400"s);
             auto error2 = json::parse(body2);
-            require_eq(error2["error"s].get<string>(), "Bad Request"s);
+            require_eq(error2["title"s].get<string>(), "Bad Request"s);
             
             // Empty keys array
             auto [status3, reason3, _unused3, body3] = make_request(
@@ -3006,7 +3008,7 @@ auto test_set()
             );
             require_eq(status3, "400"s);
             auto error3 = json::parse(body3);
-            require_eq(error3["error"s].get<string>(), "Bad Request"s);
+            require_eq(error3["title"s].get<string>(), "Bad Request"s);
             
             // Invalid key (not a string)
             auto [status4, reason4, _unused4, body4] = make_request(
@@ -3014,7 +3016,7 @@ auto test_set()
             );
             require_eq(status4, "400"s);
             auto error4 = json::parse(body4);
-            require_eq(error4["error"s].get<string>(), "Bad Request"s);
+            require_eq(error4["title"s].get<string>(), "Bad Request"s);
             
             // Reserved field name
             auto [status5, reason5, _unused5, body5] = make_request(
@@ -3022,7 +3024,7 @@ auto test_set()
             );
             require_eq(status5, "400"s);
             auto error5 = json::parse(body5);
-            require_eq(error5["error"s].get<string>(), "Bad Request"s);
+            require_eq(error5["title"s].get<string>(), "Bad Request"s);
         };
 
         section("PUT /_db/{collection_name} enables querying by indexed fields") = [setup]
@@ -3354,16 +3356,9 @@ auto test_set()
 
             require_eq(status, "406"s);
             require_eq(reason, "Not Acceptable"s);
-            require_true(headers.contains("content-type"s));
-            
-            // Should return error message
             auto error = json::parse(response_body);
-            require_true(error.has("error"s));
-            const string error_msg = error["error"s];
-            require_eq(error_msg, "Not Acceptable"s);
-            require_true(error.has("message"s));
-            const string message = error["message"s];
-            require_eq(message, "Only application/json is supported"s);
+            require_problem(headers, error, "not-acceptable"sv, "Not Acceptable"sv, 406);
+            require_eq(error["detail"s].get<string>(), "Only application/json is supported"s);
         };
 
         section("GET with Accept: text/html returns 406 Not Acceptable") = [setup]
@@ -3377,8 +3372,8 @@ auto test_set()
             
             // Should return error message
             auto error = json::parse(response_body);
-            require_true(error.has("error"s));
-            const string error_msg = error["error"s];
+            require_true(error.has("title"s));
+            const string error_msg = error["title"s];
             require_eq(error_msg, "Not Acceptable"s);
         };
 
@@ -4167,8 +4162,7 @@ auto test_set()
             require_eq(status, "412"s);
             require_eq(reason, "Precondition Failed"s);
             auto error = json::parse(body);
-            require_true(error.has("error"s));
-            require_eq(error["error"s].get<string>(), "Precondition Failed"s);
+            require_problem(headers, error, "precondition-failed"sv, "Precondition Failed"sv, 412);
         };
 
         section("PATCH with If-Match matching ETag succeeds") = [setup]
@@ -4348,7 +4342,7 @@ auto test_set()
             require_eq(status, "412"s);
             require_eq(reason, "Precondition Failed"s);
             auto error = json::parse(body);
-            require_eq(error["error"s].get<string>(), "Precondition Failed"s);
+            require_eq(error["title"s].get<string>(), "Precondition Failed"s);
 
             auto [get_status, _unused_get_miss, _unused_hdr_miss, get_body] = make_request(
                 setup->port(), "GET"s, "/etagtest10missing/42"s, ""s
@@ -4563,8 +4557,8 @@ auto test_set()
             require_eq(status, "412"s);
             require_eq(reason, "Precondition Failed"s);
             auto error = json::parse(body);
-            require_true(error.has("error"s));
-            require_eq(error["error"s].get<string>(), "Precondition Failed"s);
+            require_true(error.has("title"s));
+            require_eq(error["title"s].get<string>(), "Precondition Failed"s);
         };
 
         section("PATCH with If-Unmodified-Since matching Last-Modified succeeds") = [setup]
@@ -4649,10 +4643,8 @@ auto test_set()
             require_eq(reason, "Unprocessable Entity"s);
             
             auto error = json::parse(body);
-            require_true(error.has("error"s));
-            require_eq(error["error"s].get<string>(), "Unprocessable Entity"s);
-            require_true(error.has("message"s));
-            require_true(error["message"s].get<string>().find("$top") != string::npos);
+            require_problem(headers, error, "invalid"sv, "Unprocessable Entity"sv, 422);
+            require_true(error["detail"s].get<string>().find("$top") != string::npos);
         };
 
         section("GET with negative $skip returns 422 Unprocessable Entity") = [setup]
@@ -4666,10 +4658,10 @@ auto test_set()
             require_eq(reason, "Unprocessable Entity"s);
             
             auto error = json::parse(body);
-            require_true(error.has("error"s));
-            require_eq(error["error"s].get<string>(), "Unprocessable Entity"s);
-            require_true(error.has("message"s));
-            require_true(error["message"s].get<string>().find("$skip") != string::npos);
+            require_true(error.has("title"s));
+            require_eq(error["title"s].get<string>(), "Unprocessable Entity"s);
+            require_true(error.has("detail"s));
+            require_true(error["detail"s].get<string>().find("$skip") != string::npos);
         };
 
         section("GET with empty $orderby field returns 422 Unprocessable Entity") = [setup]
@@ -4683,10 +4675,10 @@ auto test_set()
             require_eq(reason, "Unprocessable Entity"s);
             
             auto error = json::parse(body);
-            require_true(error.has("error"s));
-            require_eq(error["error"s].get<string>(), "Unprocessable Entity"s);
-            require_true(error.has("message"s));
-            require_true(error["message"s].get<string>().find("$orderby") != string::npos);
+            require_true(error.has("title"s));
+            require_eq(error["title"s].get<string>(), "Unprocessable Entity"s);
+            require_true(error.has("detail"s));
+            require_true(error["detail"s].get<string>().find("$orderby") != string::npos);
         };
 
         section("GET with a trailing $orderby comma returns 422") = [setup]
@@ -4698,7 +4690,7 @@ auto test_set()
             require_eq(status, "422"s);
             require_eq(reason, "Unprocessable Entity"s);
             auto error = json::parse(body);
-            require_true(error["message"s].get<string>().find("$orderby") != string::npos);
+            require_true(error["detail"s].get<string>().find("$orderby") != string::npos);
         };
 
         section("GET with a ninth $orderby field returns 422") = [setup]
@@ -4713,7 +4705,7 @@ auto test_set()
             require_eq(status, "422"s);
             require_eq(reason, "Unprocessable Entity"s);
             auto error = json::parse(body);
-            require_true(error["message"s].get<string>().find("$orderby") != string::npos);
+            require_true(error["detail"s].get<string>().find("$orderby") != string::npos);
         };
 
         section("GET with $top exceeding maximum returns 422 Unprocessable Entity") = [setup]
@@ -4728,11 +4720,11 @@ auto test_set()
             require_eq(reason, "Unprocessable Entity"s);
             
             auto error = json::parse(body);
-            require_true(error.has("error"s));
-            require_eq(error["error"s].get<string>(), "Unprocessable Entity"s);
-            require_true(error.has("message"s));
-            require_true(error["message"s].get<string>().find("$top") != string::npos);
-            require_true(error["message"s].get<string>().find("maximum") != string::npos);
+            require_true(error.has("title"s));
+            require_eq(error["title"s].get<string>(), "Unprocessable Entity"s);
+            require_true(error.has("detail"s));
+            require_true(error["detail"s].get<string>().find("$top") != string::npos);
+            require_true(error["detail"s].get<string>().find("maximum") != string::npos);
         };
     };
 
@@ -5285,7 +5277,9 @@ auto test_set()
             require_eq(status, "401"s);
             require_eq(reason, "Unauthorized"s);
             require_true(headers.contains("www-authenticate"s));
-            require_eq(body, R"({"error":"Unauthorized","message":"Unauthorized"})"s);
+            require_true(headers.contains("content-type"s));
+            require_eq(headers["content-type"s], "application/problem+json"s);
+            require_eq(body, R"({"type":"unauthorized","title":"Unauthorized","status":401,"detail":"Unauthorized"})"s);
         };
 
         section("Protected route with invalid token returns 401") = [setup]
@@ -6534,7 +6528,8 @@ auto test_set()
             require_eq(reason, "Conflict"s);
             require_eq(headers["location"s], "/uniqitems/1"s);
             auto error = json::parse(response_body);
-            require_true(error["message"s].get<string>().contains("UID"s));
+            require_problem(headers, error, "conflict"sv, "Conflict"sv, 409);
+            require_true(error["detail"s].get<string>().contains("UID"s));
 
             auto [get_status, get_reason, get_headers, get_body] = make_request(
                 setup->port(), "GET"s, "/uniqitems/1"s);
@@ -6623,7 +6618,7 @@ auto test_set()
             require_eq(status, "400"s);
             (void)reason;
             (void)headers;
-            require_true(json::parse(response_body)["message"s].get<string>().contains("unique"s));
+            require_true(json::parse(response_body)["detail"s].get<string>().contains("unique"s));
 
             auto [id_status, id_reason, id_headers, id_body] = make_request(
                 setup->port(), "PUT"s, "/_db/badunique"s, R"({"keys":["UID"],"unique":["_id"]})"s);
@@ -6637,7 +6632,7 @@ auto test_set()
             require_eq(key_status, "400"s);
             (void)key_reason;
             (void)key_headers;
-            require_true(json::parse(key_body)["message"s].get<string>().contains("index key"s));
+            require_true(json::parse(key_body)["detail"s].get<string>().contains("index key"s));
         };
 
         section("PATCH /_db adds a unique constraint") = [setup]
@@ -6788,7 +6783,7 @@ auto test_set()
             require_eq(status, "422"s);
             require_eq(reason, "Unprocessable Entity"s);
             (void)headers;
-            require_true(json::parse(body)["message"s].get<string>().find("any") != string::npos);
+            require_true(json::parse(body)["detail"s].get<string>().find("any") != string::npos);
         };
 
         section("GET any without a colon returns 422") = [setup]
@@ -6801,7 +6796,7 @@ auto test_set()
             require_eq(status, "422"s);
             require_eq(reason, "Unprocessable Entity"s);
             (void)headers;
-            require_true(json::parse(body)["message"s].get<string>().find("any") != string::npos);
+            require_true(json::parse(body)["detail"s].get<string>().find("any") != string::npos);
         };
     };
 
@@ -6882,7 +6877,7 @@ auto test_set()
             require_eq(status, "422"s);
             require_eq(reason, "Unprocessable Entity"s);
             (void)headers;
-            require_true(json::parse(body)["message"s].get<string>().find("all") != string::npos);
+            require_true(json::parse(body)["detail"s].get<string>().find("all") != string::npos);
         };
 
         section("GET a bare all returns 422") = [setup]
@@ -6892,7 +6887,7 @@ auto test_set()
             require_eq(status, "422"s);
             require_eq(reason, "Unprocessable Entity"s);
             (void)headers;
-            require_true(json::parse(body)["message"s].get<string>().starts_with("all "s));
+            require_true(json::parse(body)["detail"s].get<string>().starts_with("all "s));
         };
 
         section("GET a ninth nested all returns 422") = [setup]
@@ -6905,7 +6900,7 @@ auto test_set()
             require_eq(status, "422"s);
             require_eq(reason, "Unprocessable Entity"s);
             (void)headers;
-            require_true(json::parse(body)["message"s].get<string>().find("all") != string::npos);
+            require_true(json::parse(body)["detail"s].get<string>().find("all") != string::npos);
         };
     };
 
@@ -7187,7 +7182,7 @@ auto test_set()
             require_eq(status, "422"s);
             require_eq(reason, "Unprocessable Entity"s);
             (void)headers;
-            require_true(json::parse(body)["message"s].get<string>().find("$skip") != string::npos);
+            require_true(json::parse(body)["detail"s].get<string>().find("$skip") != string::npos);
         };
 
         section("GET a token from a different $orderby returns 422") = [setup, link_path]
@@ -7224,7 +7219,7 @@ auto test_set()
             require_eq(bad_status, "422"s);
             require_eq(bad_reason, "Unprocessable Entity"s);
             (void)bad_headers;
-            require_true(json::parse(bad_body)["message"s].get<string>().find("$orderby") != string::npos);
+            require_true(json::parse(bad_body)["detail"s].get<string>().find("$orderby") != string::npos);
         };
 
         section("GET a malformed $skiptoken returns 422") = [setup]
@@ -7234,7 +7229,7 @@ auto test_set()
             require_eq(status, "422"s);
             require_eq(reason, "Unprocessable Entity"s);
             (void)headers;
-            require_true(json::parse(body)["message"s].get<string>().find("$skiptoken") != string::npos);
+            require_true(json::parse(body)["detail"s].get<string>().find("$skiptoken") != string::npos);
         };
 
         section("GET $expand stays on the next page") = [setup, link_path]
@@ -7441,7 +7436,7 @@ auto test_set()
             require_eq(status, "422"s);
             require_eq(reason, "Unprocessable Entity"s);
             (void)headers;
-            require_true(json::parse(body)["message"s].get<string>().find("tolower") != string::npos);
+            require_true(json::parse(body)["detail"s].get<string>().find("tolower") != string::npos);
         };
     };
 
@@ -7549,7 +7544,7 @@ auto test_set()
                 require_eq(status, "422"s);
                 require_eq(reason, "Unprocessable Entity"s);
                 (void)headers;
-                require_true(json::parse(body).has("message"s));
+                require_true(json::parse(body).has("detail"s));
             }
         };
     };
@@ -7598,7 +7593,7 @@ auto test_set()
     require_eq(missing_reason, "Not Found"s);
     (void)missing_headers;
     const auto error = json::parse(missing_body);
-    require_eq(static_cast<string>(error["message"s]), "Document not found"s);
+    require_eq(static_cast<string>(error["detail"s]), "Document not found"s);
     };
 
     test_case("$deltaToken returns changes and a cursor, [yardb]") = []
@@ -7705,14 +7700,14 @@ auto test_set()
         require_eq(bad_status, "400"s);
         require_eq(bad_reason, "Bad Request"s);
         (void)bad_headers;
-        require_eq(static_cast<string>(json::parse(bad_body)["message"s]), "Unknown $deltaToken"s);
+        require_eq(static_cast<string>(json::parse(bad_body)["detail"s]), "Unknown $deltaToken"s);
 
         auto [offset_status, offset_reason, offset_headers, offset_body] = make_request(
             setup.port(), "GET"s, "/feed?$deltaToken=1"s, ""s);
         require_eq(offset_status, "400"s);
         (void)offset_reason;
         (void)offset_headers;
-        require_eq(static_cast<string>(json::parse(offset_body)["message"s]), "Unknown $deltaToken"s);
+        require_eq(static_cast<string>(json::parse(offset_body)["detail"s]), "Unknown $deltaToken"s);
 
         auto [mixed_status, mixed_reason, mixed_headers, mixed_body] = make_request(
             setup.port(), "GET"s, "/feed?$deltaToken=&$top=1"s, ""s);
@@ -7727,7 +7722,7 @@ auto test_set()
         (void)bare_mixed_reason;
         (void)bare_mixed_headers;
         require_eq(
-            static_cast<string>(json::parse(bare_mixed_body)["message"s]),
+            static_cast<string>(json::parse(bare_mixed_body)["detail"s]),
             "$deltaToken cannot be combined with other query options"s);
     };
 
@@ -7836,7 +7831,7 @@ auto test_set()
             require_eq(reason, "Unprocessable Entity"s);
             (void)headers;
             auto error = json::parse(body);
-            require_eq(error["message"s].get<string>(), "$search cannot be empty"s);
+            require_eq(error["detail"s].get<string>(), "$search cannot be empty"s);
         };
 
         section("GET $search is AND-ed with $filter") = [setup, post]

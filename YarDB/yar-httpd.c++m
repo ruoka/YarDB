@@ -54,9 +54,8 @@ inline auto database_error_response(
 {
     if(error.code == yar::db::db_error_code::precondition_failed)
     {
-        return ::http::make_error_response(
+        return problem_response(
             status_precondition_failed,
-            "Precondition Failed"sv,
             error.message);
     }
 
@@ -71,24 +70,21 @@ inline auto database_error_response(
                 "/"s + std::string{collection} + "/"s + std::to_string(*error.conflict_id));
             headers = std::move(location);
         }
-        return ::http::make_error_response(
+        return problem_response(
             status_conflict,
-            "Conflict"sv,
             error.message,
             std::move(headers));
     }
 
     if(error.code == yar::db::db_error_code::not_found)
     {
-        return ::http::make_error_response(
+        return problem_response(
             status_not_found,
-            "Not Found"sv,
             error.message);
     }
 
-    return ::http::make_error_response(
+    return problem_response(
         status_internal_server_error,
-        "Internal Server Error"sv,
         error.message);
 }
 
@@ -102,9 +98,8 @@ optional_unique_fields(const xson::object& body)
     const auto& value = body["unique"s];
     if(not value.is_array())
     {
-        return std::unexpected{::http::make_error_response(
+        return std::unexpected{problem_response(
             status_bad_request,
-            "Bad Request"sv,
             "'unique' must be an array of field names"sv)};
     }
 
@@ -113,26 +108,23 @@ optional_unique_fields(const xson::object& body)
     {
         if(not field.is_string())
         {
-            return std::unexpected{::http::make_error_response(
+            return std::unexpected{problem_response(
                 status_bad_request,
-                "Bad Request"sv,
                 "All unique fields must be strings"sv)};
         }
 
         auto name = static_cast<std::string>(field);
         if(name.empty() or name.size() > yar::db::max_field_name_length)
         {
-            return std::unexpected{::http::make_error_response(
+            return std::unexpected{problem_response(
                 status_bad_request,
-                "Bad Request"sv,
                 "Unique field name is invalid or too long (max "s
                     + std::to_string(yar::db::max_field_name_length) + " chars)"s)};
         }
         if(name == yar::db::reserved_field_id)
         {
-            return std::unexpected{::http::make_error_response(
+            return std::unexpected{problem_response(
                 status_bad_request,
-                "Bad Request"sv,
                 "Cannot use reserved field as a unique key: "s + name)};
         }
         if(not std::ranges::contains(names, name))
@@ -442,7 +434,7 @@ private:
                [[maybe_unused]] ::http::body_view body,
                [[maybe_unused]] ::http::headers& hdr) -> ::http::response_with_headers
             {
-                return ::http::make_error_response(status_not_found, "Not Found"sv);
+                return problem_response(status_not_found, "Not Found"sv);
             });
         m_server.post(post_pattern).response(
             "text/plain"sv,
@@ -450,7 +442,7 @@ private:
                [[maybe_unused]] ::http::body_view body,
                [[maybe_unused]] ::http::headers& hdr) -> ::http::response_with_headers
             {
-                return ::http::make_error_response(status_not_found, "Not Found"sv);
+                return problem_response(status_not_found, "Not Found"sv);
             });
 
         // Streamable HTTP is registered at /mcp(\\?.*)? and captures m_mcp.
@@ -461,7 +453,7 @@ private:
                        [[maybe_unused]] ::http::body_view body,
                        [[maybe_unused]] ::http::headers& hdr) -> ::http::response_with_headers
         {
-            return ::http::make_error_response(status_not_found, "Not Found"sv);
+            return problem_response(status_not_found, "Not Found"sv);
         };
         m_server.get(streamable).response("text/plain"sv, gone);
         m_server.post(streamable).response("text/plain"sv, gone);
@@ -512,8 +504,10 @@ private:
                 {
                     auto error_headers = ::http::headers{};
                     error_headers.set("www-authenticate"s, "Basic realm=\""s + m_auth_realm + "\""s);
-                    return ::http::make_error_response(
-                        status_unauthorized, "Unauthorized"sv, std::make_optional(error_headers));
+                    return problem_response(
+                        status_unauthorized,
+                        "Unauthorized"sv,
+                        std::make_optional(error_headers));
                 }
 
                 // Dual-PAT role separation only applies when both validators exist
@@ -534,7 +528,7 @@ private:
                         auto error_headers = ::http::headers{};
                         error_headers.set(
                             "www-authenticate"s, "Basic realm=\""s + m_auth_realm + "\""s);
-                        return ::http::make_error_response(
+                        return problem_response(
                             status_unauthorized,
                             "Unauthorized"sv,
                             std::make_optional(error_headers));
@@ -549,7 +543,7 @@ private:
                             auto error_headers = ::http::headers{};
                             error_headers.set(
                                 "www-authenticate"s, "Basic realm=\""s + m_auth_realm + "\""s);
-                            return ::http::make_error_response(
+                            return problem_response(
                                 status_unauthorized,
                                 "Unauthorized"sv,
                                 std::make_optional(error_headers));
@@ -562,7 +556,7 @@ private:
                             auto error_headers = ::http::headers{};
                             error_headers.set(
                                 "www-authenticate"s, "Basic realm=\""s + m_auth_realm + "\""s);
-                            return ::http::make_error_response(
+                            return problem_response(
                                 status_unauthorized,
                                 "Unauthorized"sv,
                                 std::make_optional(error_headers));
@@ -622,11 +616,7 @@ private:
                 {
                     if(requires_headers)
                         return not_acceptable_response_with_headers();
-                    else
-                    {
-                        auto [status, content] = not_acceptable_response();
-                        return ::http::make_response(status, content, std::optional<::http::headers>{});
-                    }
+                    return not_acceptable_response();
                 }
                 return next(req, body, hdr);
             };
@@ -654,9 +644,8 @@ private:
                           << std::pair{"status", status_bad_request}
                           << std::pair{"correlation_id", correlation_id}
                           << flush;
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_bad_request,
-                        "Bad Request"sv,
                         e.what());
                 }
                 catch(const std::out_of_range& e)
@@ -669,9 +658,8 @@ private:
                           << std::pair{"status", status_bad_request}
                           << std::pair{"correlation_id", correlation_id}
                           << flush;
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_bad_request,
-                        "Bad Request"sv,
                         e.what());
                 }
                 catch(const std::runtime_error& e)
@@ -684,9 +672,8 @@ private:
                           << std::pair{"status", status_bad_request}
                           << std::pair{"correlation_id", correlation_id}
                           << flush;
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_bad_request,
-                        "Bad Request"sv,
                         e.what());
                 }
                 catch(const std::exception& e)
@@ -699,9 +686,8 @@ private:
                           << std::pair{"status", status_internal_server_error}
                           << std::pair{"correlation_id", correlation_id}
                           << flush;
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_internal_server_error,
-                        "Internal Server Error"sv,
                         "An unexpected error occurred"sv);
                 }
             };
@@ -773,8 +759,10 @@ private:
                 {
                     auto error_headers = ::http::headers{};
                     error_headers.set("www-authenticate"s, "Basic realm=\""s + realm + "\""s);
-                    return make_error_response(
-                        status_unauthorized, "Unauthorized"sv, std::make_optional(error_headers));
+                    return problem_response(
+                        status_unauthorized,
+                        "Unauthorized"sv,
+                        std::make_optional(error_headers));
                 }
 
                 return next(req, body, hdr);
@@ -855,7 +843,7 @@ private:
             // Validate body is not empty
             if(body.empty())
             {
-                return make_error_response_with_headers(status_bad_request, "Bad Request"s, "Request body is required"s);
+                return problem_response(status_bad_request, "Request body is required"s);
             }
             
             const auto ctx = handler_context{request, m_engine};
@@ -995,17 +983,15 @@ private:
         {
             const auto unprocessable = [](std::string_view message)
             {
-                return ::http::make_error_response(
+                return problem_response(
                     status_unprocessable_entity,
-                    "Unprocessable Entity"sv,
                     message);
             };
 
             if(body.empty())
             {
-                return ::http::make_error_response(
+                return problem_response(
                     status_bad_request,
-                    "Bad Request"sv,
                     "Request body is required"sv);
             }
 
@@ -1279,30 +1265,27 @@ private:
             const auto push_failure = [&](const parsed_request& source, const yar::db::db_error& error)
             {
                 auto status = xson::integer_type{500};
-                auto error_name = "Internal Server Error"s;
+                auto status_line = status_internal_server_error;
                 if(error.code == yar::db::db_error_code::not_found)
                 {
                     status = 404;
-                    error_name = "Not Found"s;
+                    status_line = status_not_found;
                 }
                 else if(error.code == yar::db::db_error_code::precondition_failed)
                 {
                     status = 412;
-                    error_name = "Precondition Failed"s;
+                    status_line = status_precondition_failed;
                 }
                 else if(error.code == yar::db::db_error_code::conflict)
                 {
                     status = 409;
-                    error_name = "Conflict"s;
+                    status_line = status_conflict;
                 }
 
                 auto failure = xson::object{};
                 failure["id"s] = source.id;
                 failure["status"s] = status;
-                auto failure_body = xson::object{};
-                failure_body["error"s] = error_name;
-                failure_body["message"s] = error.message;
-                failure["body"s] = std::move(failure_body);
+                failure["body"s] = problem_body(status_line, error.message);
                 if(error.conflict_id.has_value())
                 {
                     auto failure_headers = xson::object{};
@@ -1320,10 +1303,9 @@ private:
                 auto failure = xson::object{};
                 failure["id"s] = source.id;
                 failure["status"s] = xson::integer_type{424};
-                auto failure_body = xson::object{};
-                failure_body["error"s] = "Failed Dependency"s;
-                failure_body["message"s] = "A dependsOn request did not succeed"s;
-                failure["body"s] = std::move(failure_body);
+                failure["body"s] = problem_body(
+                    "424 Failed Dependency"s,
+                    "A dependsOn request did not succeed"sv);
                 responses += std::move(failure);
             };
 
@@ -1364,24 +1346,26 @@ private:
                 }
                 catch(const std::invalid_argument& error)
                 {
-                    result = ::http::make_error_response(
-                        status_bad_request, "Bad Request"sv, error.what());
+                    result = problem_response(
+                        status_bad_request,
+                        error.what());
                 }
                 catch(const std::out_of_range& error)
                 {
-                    result = ::http::make_error_response(
-                        status_bad_request, "Bad Request"sv, error.what());
+                    result = problem_response(
+                        status_bad_request,
+                        error.what());
                 }
                 catch(const std::runtime_error& error)
                 {
-                    result = ::http::make_error_response(
-                        status_bad_request, "Bad Request"sv, error.what());
+                    result = problem_response(
+                        status_bad_request,
+                        error.what());
                 }
                 catch(const std::exception&)
                 {
-                    result = ::http::make_error_response(
+                    result = problem_response(
                         status_internal_server_error,
-                        "Internal Server Error"sv,
                         "An unexpected error occurred"sv);
                 }
 
@@ -1522,15 +1506,7 @@ private:
 
             // Check if document was found
             if(not found or documents.get<xson::object::array>().empty())
-            {
-                auto error = xson::object{
-                    {"error", "Not Found"s},
-                    {"message", "Document not found"s},
-                    {"collection", ctx.collection},
-                    {"id", id}
-                };
-                return ::http::make_response(status_not_found, xson::json::stringify(error), std::optional<::http::headers>{});
-            }
+                return document_not_found_response(ctx.collection, id);
 
             // Return single object (first element of array)
             auto document = documents.get<xson::object::array>()[0];
@@ -1595,15 +1571,7 @@ private:
             const auto selector = xson::object{"_id", id};
             auto entries = std::vector<yar::db::history_entry>{};
             if(not m_engine.history(ctx.collection, selector, entries))
-            {
-                auto error = xson::object{
-                    {"error", "Not Found"s},
-                    {"message", "Document not found"s},
-                    {"collection", ctx.collection},
-                    {"id", id}
-                };
-                return ::http::make_response(status_not_found, xson::json::stringify(error), std::optional<::http::headers>{});
-            }
+                return document_not_found_response(ctx.collection, id);
 
             auto versions = xson::object{xson::object::array{}};
             for(auto& entry : entries)
@@ -1646,9 +1614,8 @@ private:
                 }
                 catch(const std::invalid_argument& e)
                 {
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_unprocessable_entity,
-                        "Unprocessable Entity"sv,
                         e.what());
                 }
             }
@@ -1659,9 +1626,8 @@ private:
             {
                 if(params.size() != 1)
                 {
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_unprocessable_entity,
-                        "Unprocessable Entity"sv,
                         "$deltaToken cannot be combined with other query options"sv);
                 }
 
@@ -1676,9 +1642,8 @@ private:
                     const auto parsed = std::from_chars(begin, end, value);
                     if(parsed.ec != std::errc{} or parsed.ptr != end or value < 0)
                     {
-                        return ::http::make_error_response(
+                        return problem_response(
                             status_bad_request,
-                            "Bad Request"sv,
                             "Unknown $deltaToken"sv);
                     }
                     since = value;
@@ -1689,9 +1654,8 @@ private:
                 {
                     if(feed.error().code == yar::db::db_error_code::invalid_argument)
                     {
-                        return ::http::make_error_response(
+                        return problem_response(
                             status_bad_request,
-                            "Bad Request"sv,
                             feed.error().message);
                     }
                     return database_error_response(feed.error(), collection_name);
@@ -1734,9 +1698,8 @@ private:
                 {
                     if(params.contains(std::string{name}))
                     {
-                        return ::http::make_error_response(
+                        return problem_response(
                             status_unprocessable_entity,
-                            "Unprocessable Entity"sv,
                             "$apply cannot be combined with "s + std::string{name}
                                 + (name == "$compute"sv
                                     ? " (use compute(...) inside $apply)"s
@@ -1763,9 +1726,8 @@ private:
                 }
                 catch(const std::invalid_argument& e)
                 {
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_unprocessable_entity,
-                        "Unprocessable Entity"sv,
                         e.what());
                 }
             }
@@ -1808,9 +1770,8 @@ private:
                     }
                     catch(const std::invalid_argument& e)
                     {
-                        return ::http::make_error_response(
+                        return problem_response(
                             status_unprocessable_entity,
-                            "Unprocessable Entity"sv,
                             e.what());
                     }
                 }
@@ -1866,9 +1827,8 @@ private:
                 catch(const std::invalid_argument& e)
                 {
                     // Return 422 for OData query parameter validation errors
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_unprocessable_entity,
-                        "Unprocessable Entity"sv,
                         e.what());
                 }
             }
@@ -1884,9 +1844,8 @@ private:
                 catch(const std::invalid_argument& e)
                 {
                     // Return 422 for OData query parameter validation errors
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_unprocessable_entity,
-                        "Unprocessable Entity"sv,
                         e.what());
                 }
             }
@@ -1902,9 +1861,8 @@ private:
                 catch(const std::invalid_argument& e)
                 {
                     // Return 422 for OData query parameter validation errors
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_unprocessable_entity,
-                        "Unprocessable Entity"sv,
                         e.what());
                 }
             }
@@ -1921,9 +1879,8 @@ private:
             {
                 if(params.contains("$skip"s))
                 {
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_unprocessable_entity,
-                        "Unprocessable Entity"sv,
                         "$skip cannot be combined with $skiptoken"sv);
                 }
                 try
@@ -1933,18 +1890,16 @@ private:
                     const auto primary_descending = keys.empty() and selector.has("$desc"s);
                     if(not yar::http::odata::skiptoken_matches(token, keys, primary_descending))
                     {
-                        return ::http::make_error_response(
+                        return problem_response(
                             status_unprocessable_entity,
-                            "Unprocessable Entity"sv,
                             "$skiptoken sort does not match $orderby"sv);
                     }
                     yar::http::odata::bind_skiptoken(selector, token, keys);
                 }
                 catch(const std::invalid_argument& e)
                 {
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_unprocessable_entity,
-                        "Unprocessable Entity"sv,
                         e.what());
                 }
             }
@@ -2002,9 +1957,8 @@ private:
                         or message.starts_with("month "sv)
                         or message.starts_with("day "sv))
                     {
-                        return ::http::make_error_response(
+                        return problem_response(
                             status_unprocessable_entity,
-                            "Unprocessable Entity"sv,
                             e.what());
                     }
                     throw;
@@ -2058,9 +2012,8 @@ private:
                 }
                 catch(const std::invalid_argument& e)
                 {
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_unprocessable_entity,
-                        "Unprocessable Entity"sv,
                         e.what());
                 }
             }
@@ -2109,9 +2062,8 @@ private:
                 }
                 catch(const std::invalid_argument& e)
                 {
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_unprocessable_entity,
-                        "Unprocessable Entity"sv,
                         e.what());
                 }
             }
@@ -2169,9 +2121,8 @@ private:
             const auto found = m_engine.read("_db"s, selector, db_documents);
             if(not found or db_documents.get<xson::object::array>().empty())
             {
-                return ::http::make_error_response(
+                return problem_response(
                     status_not_found,
-                    "Not Found"sv,
                     "No index configuration for "s + collection_name);
             }
 
@@ -2199,9 +2150,8 @@ private:
             // Validate body is not empty
             if(body.empty())
             {
-                return ::http::make_error_response(
+                return problem_response(
                     status_bad_request,
-                    "Bad Request"sv,
                     "Request body is required"sv);
             }
             
@@ -2211,9 +2161,8 @@ private:
             // Validate request body has "keys" field
             if(not request_body.has("keys"s))
             {
-                return ::http::make_error_response(
+                return problem_response(
                     status_bad_request,
-                    "Bad Request"sv,
                     "Request body must contain 'keys' field with array of field names"sv);
             }
             
@@ -2221,18 +2170,16 @@ private:
             auto keys_value = request_body["keys"s];
             if(not keys_value.is_array())
             {
-                return ::http::make_error_response(
+                return problem_response(
                     status_bad_request,
-                    "Bad Request"sv,
                     "'keys' must be an array of field names"sv);
             }
             
             auto keys_array = keys_value.get<xson::object::array>();
             if(keys_array.empty())
             {
-                return ::http::make_error_response(
+                return problem_response(
                     status_bad_request,
-                    "Bad Request"sv,
                     "'keys' array cannot be empty"sv);
             }
             
@@ -2242,9 +2189,8 @@ private:
             {
                 if(not key.is_string())
                 {
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_bad_request,
-                        "Bad Request"sv,
                         "All keys must be strings"sv);
                 }
                 
@@ -2252,18 +2198,16 @@ private:
                 // Validate key name (basic validation)
                 if(key_str.empty() or key_str.size() > yar::db::max_field_name_length)
                 {
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_bad_request,
-                        "Bad Request"sv,
                         "Key name is invalid or too long (max "s + std::to_string(yar::db::max_field_name_length) + " chars)");
                 }
                 
                 // Don't allow reserved field names
                 if(key_str == yar::db::reserved_field_id)
                 {
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_bad_request,
-                        "Bad Request"sv,
                         "Cannot index reserved field: "s + key_str);
                 }
                 
@@ -2282,9 +2226,8 @@ private:
             {
                 if(not std::ranges::contains(keys, name) and not std::ranges::contains(known, name))
                 {
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_bad_request,
-                        "Bad Request"sv,
                         "Unique field must also be an index key: "s + name);
                 }
             }
@@ -2307,9 +2250,8 @@ private:
             if(not found or db_documents.get<xson::object::array>().empty())
             {
                 // This shouldn't happen, but handle it gracefully
-                return ::http::make_error_response(
+                return problem_response(
                     status_internal_server_error,
-                    "Internal Server Error"sv,
                     "Failed to retrieve index configuration after update"sv);
             }
             
@@ -2343,9 +2285,8 @@ private:
             // Validate body is not empty
             if(body.empty())
             {
-                return ::http::make_error_response(
+                return problem_response(
                     status_bad_request,
-                    "Bad Request"sv,
                     "Request body is required"sv);
             }
             
@@ -2355,9 +2296,8 @@ private:
             // Validate request body has "keys" field
             if(not request_body.has("keys"s))
             {
-                return ::http::make_error_response(
+                return problem_response(
                     status_bad_request,
-                    "Bad Request"sv,
                     "Request body must contain 'keys' field with array of field names"sv);
             }
             
@@ -2365,18 +2305,16 @@ private:
             const auto keys_value = request_body["keys"s];
             if(not keys_value.is_array())
             {
-                return ::http::make_error_response(
+                return problem_response(
                     status_bad_request,
-                    "Bad Request"sv,
                     "'keys' must be an array of field names"sv);
             }
             
             const auto keys_array = keys_value.get<xson::object::array>();
             if(keys_array.empty())
             {
-                return ::http::make_error_response(
+                return problem_response(
                     status_bad_request,
-                    "Bad Request"sv,
                     "'keys' array cannot be empty"sv);
             }
             
@@ -2410,9 +2348,8 @@ private:
             {
                 if(not key.is_string())
                 {
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_bad_request,
-                        "Bad Request"sv,
                         "All keys must be strings"sv);
                 }
                 
@@ -2421,18 +2358,16 @@ private:
                 // Validate key name
                 if(key_str.empty() or key_str.size() > yar::db::max_field_name_length)
                 {
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_bad_request,
-                        "Bad Request"sv,
                         "Key name is invalid or too long (max "s + std::to_string(yar::db::max_field_name_length) + " chars)");
                 }
                 
                 // Don't allow reserved field names
                 if(key_str == yar::db::reserved_field_id)
                 {
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_bad_request,
-                        "Bad Request"sv,
                         "Cannot index reserved field: "s + key_str);
                 }
                 
@@ -2451,9 +2386,8 @@ private:
             {
                 if(not existing_keys_set.contains(name))
                 {
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_bad_request,
-                        "Bad Request"sv,
                         "Unique field must also be an index key: "s + name);
                 }
             }
@@ -2487,9 +2421,8 @@ private:
                 else
                 {
                     // No existing document and no new keys - this shouldn't happen but handle gracefully
-                    return ::http::make_error_response(
+                    return problem_response(
                         status_bad_request,
-                        "Bad Request"sv,
                         "All specified keys already exist or no keys to add"sv);
                 }
             }
@@ -2510,9 +2443,8 @@ private:
             
             if(not found or db_documents.get<xson::object::array>().empty())
             {
-                return ::http::make_error_response(
+                return problem_response(
                     status_internal_server_error,
-                    "Internal Server Error"sv,
                     "Failed to retrieve index configuration after update"sv);
             }
             
@@ -2546,9 +2478,8 @@ private:
             // Validate body is not empty
             if(body.empty())
             {
-                return ::http::make_error_response(
+                return problem_response(
                     status_bad_request,
-                    "Bad Request"sv,
                     "Request body is required"sv);
             }
 
@@ -2608,9 +2539,8 @@ private:
             // Validate body is not empty
             if(body.empty())
             {
-                return ::http::make_error_response(
+                return problem_response(
                     status_bad_request,
-                    "Bad Request"sv,
                     "Request body is required"sv);
             }
             
@@ -2623,18 +2553,7 @@ private:
             auto existing_docs = xson::object{};
             const auto exists = m_engine.read(collection, selector, existing_docs);
             if(not exists or existing_docs.get<xson::object::array>().empty())
-            {
-                auto error = xson::object{
-                    {"error", "Not Found"s},
-                    {"message", "Document not found"s},
-                    {"collection", collection},
-                    {"id", id}
-                };
-                return ::http::make_response(
-                    status_not_found,
-                    xson::json::stringify(error),
-                    std::optional<::http::headers>{});
-            }
+                return document_not_found_response(collection, id);
 
             const auto preconditions = write_preconditions_from_headers(headers);
             auto revision = yar::db::document_revision{};
@@ -2643,18 +2562,7 @@ private:
             if(not updated)
                 return database_error_response(updated.error(), collection);
             if(*updated == 0)
-            {
-                auto error = xson::object{
-                    {"error", "Not Found"s},
-                    {"message", "Document not found"s},
-                    {"collection", collection},
-                    {"id", id}
-                };
-                return ::http::make_response(
-                    status_not_found,
-                    xson::json::stringify(error),
-                    std::optional<::http::headers>{});
-            }
+                return document_not_found_response(collection, id);
 
             // Add OData metadata if requested
             auto metadata_level = yar::http::odata::parse_metadata_level(headers);
@@ -2710,15 +2618,7 @@ private:
                 return database_error_response(deleted.error());
 
             if(*deleted == 0)
-            {
-                auto error = xson::object{
-                    {"error", "Not Found"s},
-                    {"message", "Document not found"s},
-                    {"collection", ctx.collection},
-                    {"id", id}
-                };
-                return ::http::make_response(status_not_found, xson::json::stringify(error), std::optional<::http::headers>{});
-            }
+                return document_not_found_response(ctx.collection, id);
 
             // Return 204 No Content for successful deletion
             return ::http::make_response(status_no_content, ""s, std::optional<::http::headers>{});

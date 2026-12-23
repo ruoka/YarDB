@@ -36,7 +36,7 @@ YarDB is a C++23 application that implements:
 
 ### REST API
 - ✅ Proper HTTP status codes (200, 201, 204, 304, 400, 404, 409, 412, 413, 415, 422, 500)
-- ✅ Comprehensive error handling with standard error response formats
+- ✅ HTTP errors as [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) problem details (`application/problem+json`)
 - ✅ Conditional requests (ETag and Last-Modified based)
 - ✅ OData query parameters and metadata support
 - ✅ Content negotiation (Accept header, OData metadata levels)

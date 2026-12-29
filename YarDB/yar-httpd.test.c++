@@ -6330,6 +6330,62 @@ auto test_set()
             require_eq(static_cast<string>(documents[0]["name"s]), "ada"s);
         };
 
+        section("a GET that returns 304 still satisfies dependsOn") = [setup, batch_body]
+        {
+            auto [created_status, created_reason, created_headers, created_body] = make_request(
+                setup->port(), "POST"s, "/get304"s, R"({"name":"ada"})"s);
+            require_eq(created_status, "201"s);
+            (void)created_reason;
+            (void)created_headers;
+            (void)created_body;
+
+            auto [get_status, get_reason, get_headers, get_body] = make_request(
+                setup->port(), "GET"s, "/get304/1"s);
+            require_eq(get_status, "200"s);
+            (void)get_reason;
+            (void)get_body;
+            require_true(get_headers.contains("etag"s));
+            const auto etag = get_headers["etag"s];
+
+            auto requests = object{object::array{}};
+            auto read = object{};
+            read["id"s] = "read"s;
+            read["method"s] = "GET"s;
+            read["url"s] = "/get304/1"s;
+            auto read_headers = object{};
+            read_headers["If-None-Match"s] = etag;
+            read["headers"s] = std::move(read_headers);
+            requests += std::move(read);
+            auto patch = object{};
+            patch["id"s] = "patch"s;
+            patch["method"s] = "PATCH"s;
+            patch["url"s] = "get304/1"s;
+            patch["dependsOn"s] = object{object::array{object{"read"s}}};
+            patch["body"s] = object{{"name"s, "grace"s}};
+            requests += std::move(patch);
+
+            auto [status, reason, headers, response_body] = make_request(
+                setup->port(), "POST"s, "/$batch"s, batch_body(std::move(requests)));
+            require_eq(status, "200"s);
+            (void)reason;
+            (void)headers;
+            auto envelope = json::parse(response_body);
+            const auto& responses = envelope["responses"s].get<object::array>();
+            require_eq(responses.size(), 2u);
+            require_eq(static_cast<string>(responses[0]["id"s]), "read"s);
+            require_eq(static_cast<xson::integer_type>(responses[0]["status"s]), 304);
+            require_eq(static_cast<string>(responses[1]["id"s]), "patch"s);
+            require_eq(static_cast<xson::integer_type>(responses[1]["status"s]), 200);
+            require_eq(static_cast<string>(responses[1]["body"s]["name"s]), "grace"s);
+
+            auto [after_status, after_reason, after_headers, after_body] = make_request(
+                setup->port(), "GET"s, "/get304/1"s);
+            require_eq(after_status, "200"s);
+            (void)after_reason;
+            (void)after_headers;
+            require_eq(static_cast<string>(json::parse(after_body)["name"s]), "grace"s);
+        };
+
         section("a later write group still rolls back as one") = [setup, batch_body]
         {
             auto [created_status, created_reason, created_headers, created_body] = make_request(

@@ -1389,7 +1389,8 @@ private:
                 if(not content.empty())
                     response["body"s] = xson::json::parse(content);
                 responses += std::move(response);
-                if(code >= 200 and code < 300)
+                // 304 is a successful conditional GET. dependsOn must still run.
+                if((code >= 200 and code < 300) or code == 304)
                     succeeded.push_back(source.id);
             };
 
